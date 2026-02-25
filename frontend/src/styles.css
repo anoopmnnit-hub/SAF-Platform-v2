@@ -213,6 +213,11 @@ body {
   border: 1px solid #d1d5db;
 }
 
+.btn-delete {
+  background: #dc2626;
+  color: #fff;
+}
+
 .content {
   flex: 1;
   overflow-y: auto;
@@ -436,7 +441,12 @@ body {
 .form-heading {
   font-size: 15px;
   font-weight: 700;
-  margin-bottom: 12px;
+  margin-bottom: 0;
+  padding-bottom: 4px;
+}
+
+.form-heading+.form-grid {
+  margin-top: 12px;
 }
 
 .form-grid {
@@ -517,3 +527,12 @@ body {
   background: #ffffff;
 }
 
+/* Grey placeholders for all form inputs */
+.form-field input::placeholder,
+.form-field textarea::placeholder {
+  color: #9ca3af;
+}
+
+.form-field select option[value=""] {
+  color: #9ca3af;
+}

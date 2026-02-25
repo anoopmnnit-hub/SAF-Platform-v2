@@ -55,3 +55,19 @@ def update_certificate(
     db.refresh(cert)
     return cert
 
+
+@router.delete("/certificates/{certificate_id}", status_code=204)
+def delete_certificate(
+    certificate_id: str,
+    db: Session = Depends(get_db),
+) -> None:
+    """Permanently delete a certificate record."""
+    cert: models.Certificate | None = (
+        db.query(models.Certificate)
+        .filter(models.Certificate.CertificateID == certificate_id)
+        .first()
+    )
+    if not cert:
+        raise HTTPException(status_code=404, detail="Certificate not found")
+    db.delete(cert)
+    db.commit()

@@ -1,8 +1,10 @@
 from typing import List
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy.orm import Session
+import pandas as pd
+import io
 
 from app.db import models
 from app.db.session import get_db
@@ -100,3 +102,81 @@ def update_contract(
         is_expired=is_expired,
     )
 
+
+@router.delete("/contracts/{contract_id}", status_code=204)
+def delete_contract(
+    contract_id: str,
+    db: Session = Depends(get_db),
+) -> None:
+    """Permanently delete a contract record."""
+    contract: models.Contract | None = (
+        db.query(models.Contract).filter(models.Contract.ContractID == contract_id).first()
+    )
+    if not contract:
+        raise HTTPException(status_code=404, detail="Contract not found")
+    db.delete(contract)
+    db.commit()
+
+
+@router.post("/contracts/upload", status_code=201)
+async def upload_contracts(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    """
+    Parse a CSV or Excel file and create contracts in the database.
+    Expected columns: ContractID, Supplier, TotalVolume, VolumeUnit, Feedstock, ProductionPathway, REDCategory, StartDate, EndDate
+    """
+    if not file.filename.endswith(('.csv', '.xls', '.xlsx')):
+        raise HTTPException(status_code=400, detail="Only CSV or Excel files are accepted.")
+
+    contents = await file.read()
+    try:
+        if file.filename.endswith('.csv'):
+            df = pd.read_csv(io.BytesIO(contents))
+        else:
+            df = pd.read_excel(io.BytesIO(contents))
+        
+        # Replace NaNs with None/empty strings where appropriate
+        df = df.where(pd.notna(df), None)
+
+        created_count = 0
+        for _, row in df.iterrows():
+            if not row.get("ContractID") or not row.get("Supplier"):
+                continue  # Skip rows missing critical data
+
+            # Convert datetimes to date strings if needed
+            start_date = row.get("StartDate")
+            if isinstance(start_date, pd.Timestamp):
+                start_date = start_date.strftime("%Y-%m-%d")
+            
+            end_date = row.get("EndDate")
+            if isinstance(end_date, pd.Timestamp):
+                end_date = end_date.strftime("%Y-%m-%d")
+
+            # Check if exists
+            existing = db.query(models.Contract).filter(models.Contract.ContractID == str(row["ContractID"]).strip()).first()
+            if existing:
+                continue
+            
+            # Create payload manually
+            c = models.Contract(
+                ContractID=str(row["ContractID"]).strip(),
+                Supplier=str(row["Supplier"]).strip(),
+                TotalVolume=float(row.get("TotalVolume", 0)),
+                VolumeUnit=str(row.get("VolumeUnit", "MT")).strip(),
+                Feedstock=str(row.get("Feedstock", "")).strip(),
+                ProductionPathway=str(row.get("ProductionPathway", "")).strip(),
+                REDCategory=str(row.get("REDCategory", "")).strip(),
+                StartDate=start_date,
+                EndDate=end_date,
+            )
+            db.add(c)
+            created_count += 1
+            
+        db.commit()
+        return {"message": f"Successfully imported {created_count} contracts."}
+
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=f"Error processing file: {str(e)}")

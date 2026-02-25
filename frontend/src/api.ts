@@ -49,6 +49,14 @@ export function updateDelivery(id: string, payload: Delivery) {
   });
 }
 
+export function deleteDelivery(id: string): Promise<void> {
+  return fetch(`${API_BASE_URL}/api/v1/deliveries/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  }).then((res) => {
+    if (!res.ok) throw new Error(`Delete failed: ${res.status}`);
+  });
+}
+
 // Contracts
 export interface Contract {
   ContractID: string;
@@ -75,10 +83,33 @@ export function createContract(payload: Contract) {
   });
 }
 
+export function uploadContracts(file: File): Promise<{ message: string }> {
+  const formData = new FormData();
+  formData.append("file", file);
+  return fetch(`${API_BASE_URL}/api/v1/contracts/upload`, {
+    method: "POST",
+    body: formData,
+  }).then(async (res) => {
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`Upload failed: ${res.statusText} - ${text}`);
+    }
+    return res.json();
+  });
+}
+
 export function updateContract(id: string, payload: Contract) {
   return request<Contract>(`/api/v1/contracts/${encodeURIComponent(id)}`, {
     method: "PUT",
     body: JSON.stringify(payload),
+  });
+}
+
+export function deleteContract(id: string): Promise<void> {
+  return fetch(`${API_BASE_URL}/api/v1/contracts/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  }).then((res) => {
+    if (!res.ok) throw new Error(`Delete failed: ${res.status}`);
   });
 }
 
@@ -111,6 +142,14 @@ export function updateCertificate(id: string, payload: Certificate) {
   return request<Certificate>(`/api/v1/certificates/${encodeURIComponent(id)}`, {
     method: "PUT",
     body: JSON.stringify(payload),
+  });
+}
+
+export function deleteCertificate(id: string): Promise<void> {
+  return fetch(`${API_BASE_URL}/api/v1/certificates/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  }).then((res) => {
+    if (!res.ok) throw new Error(`Delete failed: ${res.status}`);
   });
 }
 

@@ -55,3 +55,17 @@ def update_delivery(
     db.refresh(delivery)
     return delivery
 
+
+@router.delete("/deliveries/{delivery_id}", status_code=204)
+def delete_delivery(
+    delivery_id: str,
+    db: Session = Depends(get_db),
+) -> None:
+    """Permanently delete a delivery record."""
+    delivery: models.Delivery | None = (
+        db.query(models.Delivery).filter(models.Delivery.DeliveryID == delivery_id).first()
+    )
+    if not delivery:
+        raise HTTPException(status_code=404, detail="Delivery not found")
+    db.delete(delivery)
+    db.commit()
