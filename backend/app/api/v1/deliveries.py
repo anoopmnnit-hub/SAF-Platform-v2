@@ -225,17 +225,17 @@ def list_upload_logs(
         query = query.filter(models.FileUploadLog.status == status)
         
     if has_errors is True:
-        query = query.filter(models.FileUploadLog.summary.notilike('% 0 errors.'))
+        query = query.filter(~models.FileUploadLog.summary.ilike('% 0 errors.'))
     elif has_errors is False:
         query = query.filter(models.FileUploadLog.summary.ilike('% 0 errors.'))
 
     if has_skipped is True:
-        query = query.filter(models.FileUploadLog.summary.notilike('% 0 skipped,%'))
+        query = query.filter(~models.FileUploadLog.summary.ilike('% 0 skipped,%'))
     elif has_skipped is False:
         query = query.filter(models.FileUploadLog.summary.ilike('% 0 skipped,%'))
 
     if has_successful is True:
-        query = query.filter(models.FileUploadLog.summary.notilike('% 0 successful,%'))
+        query = query.filter(~models.FileUploadLog.summary.ilike('% 0 successful,%'))
     elif has_successful is False:
         query = query.filter(models.FileUploadLog.summary.ilike('% 0 successful,%'))
 

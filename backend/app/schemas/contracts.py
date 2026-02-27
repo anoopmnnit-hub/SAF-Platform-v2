@@ -42,3 +42,8 @@ class UploadLogRead(BaseModel):
 class UploadLogDetails(UploadLogRead):
     file_path: str
     details: Optional[Dict[str, Any]] = None
+
+class AsyncUploadResponse(BaseModel):
+    log_id: int
+    message: str
+    status: str

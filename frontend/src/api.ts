@@ -306,3 +306,51 @@ export function deleteCertificate(id: string): Promise<void> {
   });
 }
 
+export function uploadCertificates(file: File): Promise<AsyncUploadResponse> {
+  const formData = new FormData();
+  formData.append("file", file);
+  return fetch(`${API_BASE_URL}/api/v1/certificates/upload`, {
+    method: "POST",
+    body: formData,
+  }).then(async (res) => {
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`Upload failed: ${res.statusText} - ${text}`);
+    }
+    return res.json();
+  });
+}
+
+export function getCertificateUploadStatus(logId: number): Promise<UploadLog> {
+  return fetch(`${API_BASE_URL}/api/v1/certificates/upload-logs/${logId}`).then((res) => {
+    if (!res.ok) throw new Error("Failed to fetch upload status");
+    return res.json();
+  });
+}
+
+export function getCertificateUploadLogs(filters: UploadLogFilters = {}): Promise<PaginatedResponse<UploadLog>> {
+  const query = new URLSearchParams();
+  Object.entries(filters).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "" && v !== false) {
+      query.append(k, String(v));
+    }
+  });
+  const qs = query.toString() ? `?${query.toString()}` : "";
+  return request<PaginatedResponse<UploadLog>>(`/api/v1/certificates/upload-logs${qs}`);
+}
+
+export function previewCertificateUpload(logId: number) {
+  return request<{ columns: string[], rows: Record<string, any>[] }>(`/api/v1/certificates/upload-logs/${logId}/preview`);
+}
+
+export function deleteCertificateUploadLog(logId: number, deleteRecord: boolean = false): Promise<{ message: string; file_deleted: boolean; certificate_record_deleted: boolean }> {
+  return fetch(`${API_BASE_URL}/api/v1/certificates/upload-logs/${logId}?delete_record=${deleteRecord}`, {
+    method: "DELETE",
+  }).then(async (res) => {
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`Delete failed: ${res.statusText} - ${text}`);
+    }
+    return res.json();
+  });
+}

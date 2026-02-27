@@ -19,6 +19,19 @@ This script will automatically:
 - Install all frontend dependencies (`node_modules`).
 - Launch both the Backend (FastAPI) and Frontend (React/Vite).
 
+## 🛑 Stopping the Platform
+
+To stop all running services and free ports 8000 (backend) and 5173 (frontend):
+
+```powershell
+.\stop.ps1
+```
+
+This will:
+- Kill any process listening on **port 8000** (uvicorn / FastAPI backend)
+- Kill any process listening on **port 5173** (Vite / React frontend)
+- Clean up any orphaned `uvicorn` or `node` processes belonging to this project
+
 ---
 
 ## 🛠️ Manual Setup
@@ -29,6 +42,9 @@ If you prefer to set things up manually, follow these steps:
 - **Python 3.10+**
 - **Node.js 18+**
 - **PostgreSQL** (Running locally or accessible via network)
+- **Ollama** — for local AI-powered PDF certificate extraction
+  - Install from [https://ollama.com](https://ollama.com)
+  - Pull the required model: `ollama pull qwen2.5:3b`
 
 ### 2. Backend Setup
 1. Navigate to the backend folder:
@@ -71,10 +87,24 @@ If you prefer to set things up manually, follow these steps:
 
 ---
 
+## 🤖 AI Certificate Extraction
+
+The platform uses a local LLM pipeline to automatically extract data from uploaded ISCC PoS/PoC PDF certificates. No data leaves your machine.
+
+**Extraction pipeline (priority order):**
+1. **Vision LLM** (`qwen2.5vl:3b`) — reads PDF as images for best accuracy
+2. **Text LLM** (`qwen2.5:3b`) — fallback using pdfplumber text extraction
+3. **Regex** — final fallback if Ollama is unavailable
+
+Ensure Ollama is running before starting the backend: `ollama serve`
+
+---
+
 ## 📖 Project Structure
 - **/backend**: FastAPI application, database models, and API routes.
 - **/frontend**: React application with Vite, TailwindCSS, and TypeScript.
-- **start.ps1**: Automation script for local development.
+- **start.ps1**: Starts the backend and frontend for local development.
+- **stop.ps1**: Stops all running services and frees ports 8000 and 5173.
 
 ## 🧪 Testing
 To run backend tests:
