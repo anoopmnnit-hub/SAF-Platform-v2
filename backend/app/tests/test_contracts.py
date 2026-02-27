@@ -46,10 +46,14 @@ CON-TEST-001,Neste,1000,MT,UCO,HEFA,Annexure IX A,2024-01-01,2024-12-31
         files={"file": ("test_contracts.csv", io.BytesIO(csv_content.encode("utf-8")), "text/csv")}
     )
     
-    assert response.status_code == 201
-    assert response.json() == {"message": "Successfully imported 1 contracts."}
+    # New async flow returns 202 Accepted
+    assert response.status_code == 202
+    res_data = response.json()
+    assert "log_id" in res_data
+    assert "processing started" in res_data["message"]
+    assert res_data["status"] == "PENDING"
     
-    # Verify that add and commit were called
+    # Verify that a FileUploadLog was added
     assert mock_session.add.called
     assert mock_session.commit.called
 
@@ -86,11 +90,11 @@ CON-NEW-002,Supplier C,200,MT,MSW,ATJ,,2024-01-01,2024-12-31
         files={"file": ("import2.csv", io.BytesIO(csv_content.encode("utf-8")), "text/csv")}
     )
     
-    assert response.status_code == 201
+    assert response.status_code == 202
+    res_data = response.json()
+    assert "log_id" in res_data
+    assert "processing started" in res_data["message"]
     
-    # Should only import 1 contract because the first one is a duplicate
-    assert response.json() == {"message": "Successfully imported 1 contracts."}
-    
-    # Verify add was called exactly once
-    assert mock_session.add.call_count == 1
+    # Background processing handles the skipping, which we aren't waiting for here.
+    assert mock_session.add.called
     assert mock_session.commit.called

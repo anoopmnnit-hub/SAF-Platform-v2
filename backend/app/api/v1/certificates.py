@@ -1,4 +1,5 @@
-from typing import List
+from typing import List, Optional
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -6,18 +7,46 @@ from sqlalchemy.orm import Session
 from app.db import models
 from app.db.session import get_db
 from app.schemas import CertificateCreate, CertificateRead
+from app.schemas.pagination import PaginatedResponse
 
 
 router = APIRouter()
 
 
-@router.get("/certificates", response_model=List[CertificateRead])
-def list_certificates(db: Session = Depends(get_db)) -> List[CertificateRead]:
-    """List all PoS/PoC certificate records."""
-    return db.query(models.Certificate).all()
+@router.get("/", response_model=PaginatedResponse[CertificateRead])
+def list_certificates(
+    page: int = 1,
+    size: int = 10,
+    feedstock: Optional[str] = None,
+    pathway: Optional[str] = None,
+    origin: Optional[str] = None,
+    issuing_body: Optional[str] = None,
+    issue_date_start: Optional[date] = None,
+    issue_date_end: Optional[date] = None,
+    db: Session = Depends(get_db)
+) -> PaginatedResponse[CertificateRead]:
+    """List all PoS/PoC certificate records with pagination and filtering."""
+    query = db.query(models.Certificate)
+
+    if feedstock:
+        query = query.filter(models.Certificate.Feedstock.ilike(f"%{feedstock}%"))
+    if pathway:
+        query = query.filter(models.Certificate.Pathway.ilike(f"%{pathway}%"))
+    if origin:
+        query = query.filter(models.Certificate.CountryOfOrigin.ilike(f"%{origin}%"))
+    if issuing_body:
+        query = query.filter(models.Certificate.IssuingBody.ilike(f"%{issuing_body}%"))
+    if issue_date_start:
+        query = query.filter(models.Certificate.IssueDate >= issue_date_start)
+    if issue_date_end:
+        query = query.filter(models.Certificate.IssueDate <= issue_date_end)
+
+    total = query.count()
+    certs = query.offset((page - 1) * size).limit(size).all()
+    return PaginatedResponse(items=certs, total=total, page=page, size=size)
 
 
-@router.post("/certificates", response_model=CertificateRead, status_code=201)
+@router.post("/", response_model=CertificateRead, status_code=201)
 def create_certificate(
     payload: CertificateCreate,
     db: Session = Depends(get_db),
@@ -30,7 +59,7 @@ def create_certificate(
     return cert
 
 
-@router.put("/certificates/{certificate_id}", response_model=CertificateRead)
+@router.put("/{certificate_id}", response_model=CertificateRead)
 def update_certificate(
     certificate_id: str,
     payload: CertificateCreate,
@@ -56,7 +85,7 @@ def update_certificate(
     return cert
 
 
-@router.delete("/certificates/{certificate_id}", status_code=204)
+@router.delete("/{certificate_id}", status_code=204)
 def delete_certificate(
     certificate_id: str,
     db: Session = Depends(get_db),

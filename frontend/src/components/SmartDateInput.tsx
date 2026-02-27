@@ -19,7 +19,7 @@ export default function SmartDateInput({ value, onChange, disabled }: Props) {
     const inputRef = useRef<HTMLInputElement>(null);
 
     return (
-        <div style={{ position: "relative", display: "inline-block" }}>
+        <div style={{ position: "relative", display: "block", width: "100%" }}>
             {/* Native date input (invisible but clickable) */}
             <input
                 ref={inputRef}
@@ -31,6 +31,8 @@ export default function SmartDateInput({ value, onChange, disabled }: Props) {
                     position: "absolute",
                     inset: 0,
                     opacity: 0,
+                    width: "100%",
+                    height: "100%",
                     cursor: disabled ? "not-allowed" : "pointer",
                 }}
             />
@@ -44,6 +46,7 @@ export default function SmartDateInput({ value, onChange, disabled }: Props) {
                 readOnly
                 onClick={() => inputRef.current?.showPicker?.()}
                 style={{
+                    width: "100%",
                     cursor: disabled ? "not-allowed" : "pointer",
                 }}
             />

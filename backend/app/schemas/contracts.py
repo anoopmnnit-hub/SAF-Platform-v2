@@ -1,5 +1,6 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
+from typing import List, Dict, Any, Optional
 from pydantic import BaseModel
 
 
@@ -26,3 +27,18 @@ class ContractRead(ContractBase):
     class Config:
         from_attributes = True
 
+
+class UploadLogRead(BaseModel):
+    id: int
+    filename: str
+    timestamp: datetime
+    status: str
+    summary: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class UploadLogDetails(UploadLogRead):
+    file_path: str
+    details: Optional[Dict[str, Any]] = None

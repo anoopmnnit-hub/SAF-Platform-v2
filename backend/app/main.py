@@ -24,9 +24,9 @@ def create_app() -> FastAPI:
     )
 
     # Routers
-    app.include_router(deliveries.router, prefix="/api/v1", tags=["deliveries"])
-    app.include_router(contracts.router, prefix="/api/v1", tags=["contracts"])
-    app.include_router(certificates.router, prefix="/api/v1", tags=["certificates"])
+    app.include_router(deliveries.router, prefix="/api/v1/deliveries", tags=["deliveries"])
+    app.include_router(contracts.router, prefix="/api/v1/contracts", tags=["contracts"])
+    app.include_router(certificates.router, prefix="/api/v1/certificates", tags=["certificates"])
 
     return app
 

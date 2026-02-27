@@ -1,4 +1,5 @@
-from sqlalchemy import Column, String, Date, DECIMAL
+from sqlalchemy import Column, String, Date, DECIMAL, Integer, DateTime, JSON
+import datetime
 
 from app.db.base import Base
 
@@ -16,3 +17,14 @@ class Contract(Base):
     StartDate = Column(Date, nullable=False)
     EndDate = Column(Date, nullable=False)
 
+
+class FileUploadLog(Base):
+    __tablename__ = "file_upload_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    filename = Column(String, nullable=False)
+    file_path = Column(String, nullable=False)
+    timestamp = Column(DateTime, default=datetime.datetime.utcnow)
+    status = Column(String, default="PENDING")  # PENDING, PROCESSING, COMPLETED, FAILED
+    summary = Column(String, nullable=True)
+    details = Column(JSON, nullable=True)  # storing results: successful, skipped, errors

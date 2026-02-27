@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Certificate, getCertificates, createCertificate, updateCertificate, deleteCertificate } from "../api";
+import { Certificate, getCertificates, createCertificate, updateCertificate, deleteCertificate, CertificateFilters } from "../api";
 import SmartDateInput from "../components/SmartDateInput";
 
 function formatDate(iso: string): string {
@@ -23,13 +23,30 @@ export default function Certificates() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
 
-  useEffect(() => {
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(10);
+  const [totalRows, setTotalRows] = useState(0);
+  const [filters, setFilters] = useState<CertificateFilters>({
+    feedstock: "", pathway: "", origin: "", issuing_body: "", issue_date_start: "", issue_date_end: ""
+  });
+
+  async function loadData() {
     setLoading(true);
-    getCertificates()
-      .then(setRows)
-      .catch((err) => setError(err.message ?? "Failed to load certificates"))
-      .finally(() => setLoading(false));
-  }, []);
+    try {
+      const activeFilters = { ...filters, page, size };
+      const res = await getCertificates(activeFilters);
+      setRows(res.items);
+      setTotalRows(res.total);
+    } catch (err: any) {
+      setError(err.message ?? "Failed to load certificates");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadData();
+  }, [page, size]);
 
   function resetForm() {
     setForm(EMPTY_FORM);
@@ -199,9 +216,51 @@ export default function Certificates() {
       <div className="table-card">
         <div className="table-header">
           <div className="table-title">🎫 Certificate Register (PoS/PoC)</div>
-          <div className="search-box">
-            <span>🔍</span>
-            <input type="text" placeholder="Search certificates..." />
+        </div>
+
+        <div style={{ padding: "12px 20px", background: "#f9fafb", borderBottom: "1px solid #e5e7eb" }}>
+          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "flex-end" }}>
+            <div className="form-field" style={{ flex: 1, minWidth: "120px" }}>
+              <label>Feedstock</label>
+              <input value={filters.feedstock || ""} onChange={e => setFilters(f => ({ ...f, feedstock: e.target.value }))} placeholder="Search feedstock..." />
+            </div>
+            <div className="form-field" style={{ flex: 1, minWidth: "100px" }}>
+              <label>Pathway</label>
+              <select value={filters.pathway || ""} onChange={e => setFilters(f => ({ ...f, pathway: e.target.value }))}>
+                <option value="">All</option>
+                <option value="HEFA">HEFA</option>
+                <option value="FT">FT</option>
+                <option value="ATJ">ATJ</option>
+              </select>
+            </div>
+            <div className="form-field" style={{ flex: 1, minWidth: "120px" }}>
+              <label>Origin</label>
+              <input value={filters.origin || ""} onChange={e => setFilters(f => ({ ...f, origin: e.target.value }))} placeholder="Search country..." />
+            </div>
+            <div className="form-field" style={{ flex: 1, minWidth: "100px" }}>
+              <label>Issuing Body</label>
+              <select value={filters.issuing_body || ""} onChange={e => setFilters(f => ({ ...f, issuing_body: e.target.value }))}>
+                <option value="">All</option>
+                <option value="ISCC">ISCC</option>
+                <option value="RSB">RSB</option>
+              </select>
+            </div>
+            <div className="form-field" style={{ width: "130px" }}>
+              <label>Issue Date (From)</label>
+              <input type="date" value={filters.issue_date_start || ""} onChange={e => setFilters(f => ({ ...f, issue_date_start: e.target.value }))} />
+            </div>
+            <div className="form-field" style={{ width: "130px" }}>
+              <label>Issue Date (To)</label>
+              <input type="date" value={filters.issue_date_end || ""} onChange={e => setFilters(f => ({ ...f, issue_date_end: e.target.value }))} />
+            </div>
+            <div style={{ display: "flex", gap: "6px" }}>
+              <button className="btn btn-primary" style={{ padding: "6px 12px" }} onClick={() => { setPage(1); loadData(); }}>Filter</button>
+              <button className="btn btn-secondary" style={{ padding: "6px 12px" }} onClick={() => {
+                setFilters({ feedstock: "", pathway: "", origin: "", issuing_body: "", issue_date_start: "", issue_date_end: "" });
+                setPage(1);
+                setTimeout(() => loadData(), 0);
+              }}>Reset</button>
+            </div>
           </div>
         </div>
         {loading && <div style={{ padding: "12px 20px", fontSize: 13 }}>Loading…</div>}
@@ -252,6 +311,47 @@ export default function Certificates() {
               )}
             </tbody>
           </table>
+        )}
+
+        {!loading && !error && (
+          <div style={{ padding: "12px 20px", borderTop: "1px solid #e5e7eb", display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13px" }}>
+            <div style={{ color: "#6b7280" }}>
+              Showing {(page - 1) * size + 1} to {Math.min(page * size, totalRows)} of {totalRows} entries
+            </div>
+            <div style={{ display: "flex", gap: "16px", alignItems: "center" }}>
+              <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                <span>Rows per page:</span>
+                <select
+                  value={size}
+                  onChange={(e) => { setSize(Number(e.target.value)); setPage(1); }}
+                  style={{ padding: "4px 8px", borderRadius: "4px", border: "1px solid #d1d5db" }}
+                >
+                  <option value={10}>10</option>
+                  <option value={20}>20</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select>
+              </div>
+              <div style={{ display: "flex", gap: "4px" }}>
+                <button
+                  className="btn btn-secondary"
+                  style={{ padding: "4px 8px" }}
+                  disabled={page === 1}
+                  onClick={() => setPage(p => Math.max(1, p - 1))}
+                >
+                  Previous
+                </button>
+                <button
+                  className="btn btn-secondary"
+                  style={{ padding: "4px 8px" }}
+                  disabled={page * size >= totalRows}
+                  onClick={() => setPage(p => p + 1)}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>

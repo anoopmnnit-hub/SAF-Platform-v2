@@ -1,4 +1,4 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
@@ -17,6 +17,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  page: number;
+  size: number;
+}
+
 // Deliveries
 export interface Delivery {
   DeliveryID: string;
@@ -31,8 +38,25 @@ export interface Delivery {
   FileLink?: string | null;
 }
 
-export function getDeliveries() {
-  return request<Delivery[]>("/api/v1/deliveries");
+export interface DeliveryFilters {
+  page?: number;
+  size?: number;
+  supplier?: string;
+  unit?: string;
+  location?: string;
+  date_start?: string;
+  date_end?: string;
+}
+
+export function getDeliveries(filters: DeliveryFilters = {}) {
+  const query = new URLSearchParams();
+  Object.entries(filters).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "") {
+      query.append(k, String(v));
+    }
+  });
+  const qs = query.toString() ? `?${query.toString()}` : "";
+  return request<PaginatedResponse<Delivery>>(`/api/v1/deliveries${qs}`);
 }
 
 export function createDelivery(payload: Delivery) {
@@ -57,6 +81,43 @@ export function deleteDelivery(id: string): Promise<void> {
   });
 }
 
+export function uploadDeliveries(file: File): Promise<AsyncUploadResponse> {
+  const formData = new FormData();
+  formData.append("file", file);
+  return fetch(`${API_BASE_URL}/api/v1/deliveries/upload`, {
+    method: "POST",
+    body: formData,
+  }).then(async (res) => {
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`Upload failed: ${res.statusText} - ${text}`);
+    }
+    return res.json();
+  });
+}
+
+export function getDeliveryUploadStatus(logId: number): Promise<UploadLog> {
+  return fetch(`${API_BASE_URL}/api/v1/deliveries/upload-logs/${logId}`).then((res) => {
+    if (!res.ok) throw new Error("Failed to fetch upload status");
+    return res.json();
+  });
+}
+
+export function getDeliveryUploadLogs(filters: UploadLogFilters = {}): Promise<PaginatedResponse<UploadLog>> {
+  const query = new URLSearchParams();
+  Object.entries(filters).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "" && v !== false) {
+      query.append(k, String(v));
+    }
+  });
+  const qs = query.toString() ? `?${query.toString()}` : "";
+  return request<PaginatedResponse<UploadLog>>(`/api/v1/deliveries/upload-logs${qs}`);
+}
+
+export function previewDeliveryUpload(logId: number) {
+  return request<{ columns: string[], rows: Record<string, any>[] }>(`/api/v1/deliveries/upload-logs/${logId}/preview`);
+}
+
 // Contracts
 export interface Contract {
   ContractID: string;
@@ -72,8 +133,27 @@ export interface Contract {
   is_expired?: boolean | null;
 }
 
-export function getContracts() {
-  return request<Contract[]>("/api/v1/contracts");
+export interface ContractFilters {
+  page?: number;
+  size?: number;
+  supplier?: string;
+  volume_unit?: string;
+  feedstock?: string;
+  production_pathway?: string;
+  status?: string;
+  valid_until_start?: string;
+  valid_until_end?: string;
+}
+
+export function getContracts(filters: ContractFilters = {}) {
+  const query = new URLSearchParams();
+  Object.entries(filters).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "") {
+      query.append(k, String(v));
+    }
+  });
+  const qs = query.toString() ? `?${query.toString()}` : "";
+  return request<PaginatedResponse<Contract>>(`/api/v1/contracts${qs}`);
 }
 
 export function createContract(payload: Contract) {
@@ -83,7 +163,40 @@ export function createContract(payload: Contract) {
   });
 }
 
-export function uploadContracts(file: File): Promise<{ message: string }> {
+export interface UploadResult {
+  message: string;
+  successful: { row: number; id: string }[];
+  skipped: { row: number; id: string; reason: string }[];
+  errors: { row: number; id: string; error: string }[];
+}
+
+export interface AsyncUploadResponse {
+  log_id: number;
+  message: string;
+  status: string;
+}
+
+export interface UploadLog {
+  id: number;
+  filename: string;
+  timestamp: string;
+  status: string;
+  summary?: string;
+  details?: UploadResult;
+}
+
+export interface UploadLogFilters {
+  page?: number;
+  size?: number;
+  date_start?: string;
+  date_end?: string;
+  status?: string;
+  has_errors?: boolean;
+  has_skipped?: boolean;
+  has_successful?: boolean;
+}
+
+export function uploadContracts(file: File): Promise<AsyncUploadResponse> {
   const formData = new FormData();
   formData.append("file", file);
   return fetch(`${API_BASE_URL}/api/v1/contracts/upload`, {
@@ -96,6 +209,28 @@ export function uploadContracts(file: File): Promise<{ message: string }> {
     }
     return res.json();
   });
+}
+
+export function getUploadStatus(logId: number): Promise<UploadLog> {
+  return fetch(`${API_BASE_URL}/api/v1/contracts/upload-logs/${logId}`).then((res) => {
+    if (!res.ok) throw new Error("Failed to fetch upload status");
+    return res.json();
+  });
+}
+
+export function getUploadLogs(filters: UploadLogFilters = {}): Promise<PaginatedResponse<UploadLog>> {
+  const query = new URLSearchParams();
+  Object.entries(filters).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "" && v !== false) {
+      query.append(k, String(v));
+    }
+  });
+  const qs = query.toString() ? `?${query.toString()}` : "";
+  return request<PaginatedResponse<UploadLog>>(`/api/v1/contracts/upload-logs${qs}`);
+}
+
+export function previewContractUpload(logId: number) {
+  return request<{ columns: string[], rows: Record<string, any>[] }>(`/api/v1/contracts/upload-logs/${logId}/preview`);
 }
 
 export function updateContract(id: string, payload: Contract) {
@@ -127,8 +262,26 @@ export interface Certificate {
   FileLink?: string | null;
 }
 
-export function getCertificates() {
-  return request<Certificate[]>("/api/v1/certificates");
+export interface CertificateFilters {
+  page?: number;
+  size?: number;
+  feedstock?: string;
+  pathway?: string;
+  origin?: string;
+  issuing_body?: string;
+  issue_date_start?: string;
+  issue_date_end?: string;
+}
+
+export function getCertificates(filters: CertificateFilters = {}) {
+  const query = new URLSearchParams();
+  Object.entries(filters).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "") {
+      query.append(k, String(v));
+    }
+  });
+  const qs = query.toString() ? `?${query.toString()}` : "";
+  return request<PaginatedResponse<Certificate>>(`/api/v1/certificates${qs}`);
 }
 
 export function createCertificate(payload: Certificate) {
