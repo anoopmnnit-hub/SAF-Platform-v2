@@ -432,9 +432,14 @@ def process_certificate_upload_task(log_id: int, file_path: str):
                 print(f"[Certificates] Gemini extraction succeeded for {file_path}")
             else:
                 parsed_json = _extract_with_ollama(file_path)
-                parsed_json["_extraction_method"] = "ollama_vision"
-                extraction_method = "Ollama LLM (qwen2.5vl)"
-                print(f"[Certificates] Ollama extraction succeeded for {file_path}")
+                model_used = parsed_json.get("_model_used", "ollama_unknown")
+                parsed_json["_extraction_method"] = (
+                    "ollama_vision" if "vl" in model_used.lower() else "ollama_text"
+                )
+                extraction_method = f"Ollama LLM ({model_used})"
+                print(
+                    f"[Certificates] Ollama extraction succeeded for {file_path} using {model_used}"
+                )
         except Exception as api_err:
             print(
                 f"[Certificates] AI extraction failed ({api_err}), using regex fallback"
