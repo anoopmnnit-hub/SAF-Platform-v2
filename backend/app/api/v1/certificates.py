@@ -27,7 +27,7 @@ UPLOAD_DIR = "uploads/certificates"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 # Vision models tried first — produce best results when enough RAM is available
-OLLAMA_VISION_MODELS = ["qwen2.5vl:3b", "qwen2.5vl:7b"]
+OLLAMA_VISION_MODELS = ["minicpm-v", "qwen2.5vl:3b", "qwen2.5vl:7b"]
 # Text LLM fallback — lighter on RAM, uses pdfplumber-extracted text
 OLLAMA_TEXT_MODELS = ["qwen2.5:3b", "qwen2.5:7b"]
 
@@ -63,6 +63,7 @@ Rules:
 def parse_date(date_str: str) -> date:
     try:
         from dateutil import parser
+
         return parser.parse(date_str).date()
     except:
         return datetime.today().date()
@@ -94,6 +95,7 @@ def _extract_with_ollama(file_path: str) -> dict:
     images = []
     try:
         from pdf2image import convert_from_path
+
         images = convert_from_path(file_path, dpi=200, first_page=1, last_page=2)
         print(f"[Certificates] pdf2image rendered {len(images)} page(s)")
     except Exception as img_err:
@@ -114,12 +116,14 @@ def _extract_with_ollama(file_path: str) -> dict:
                 print(f"[Certificates] Vision stage — trying: {model_name}")
                 response = ollama.chat(
                     model=model_name,
-                    messages=[{
-                        "role": "user",
-                        "content": EXTRACTION_PROMPT,
-                        "images": image_b64_list,
-                    }],
-                    options={"temperature": 0.0}
+                    messages=[
+                        {
+                            "role": "user",
+                            "content": EXTRACTION_PROMPT,
+                            "images": image_b64_list,
+                        }
+                    ],
+                    options={"temperature": 0.0},
                 )
                 raw = response["message"]["content"].strip()
                 print(f"[Certificates] Vision raw output ({model_name}):\n{raw[:400]}")
@@ -161,7 +165,7 @@ Return ONLY the JSON object. No markdown fences, no explanation."""
             response = ollama.chat(
                 model=model_name,
                 messages=[{"role": "user", "content": user_prompt}],
-                options={"temperature": 0.0}
+                options={"temperature": 0.0},
             )
             raw = response["message"]["content"].strip()
             print(f"[Certificates] Text LLM raw output ({model_name}):\n{raw[:400]}")
@@ -177,7 +181,6 @@ Return ONLY the JSON object. No markdown fences, no explanation."""
     raise RuntimeError(f"All LLM stages failed. Last error: {last_error}")
 
 
-
 def _extract_with_regex_fallback(file_path: str) -> dict:
     """Regex-based fallback extraction using pdfplumber text."""
     text: str = ""
@@ -188,14 +191,36 @@ def _extract_with_regex_fallback(file_path: str) -> dict:
                 text += str(extracted) + "\n"
     text = str(text)
 
-    cert_id_match = re.search(r"Unique\s*(?:Number|No\.?)\s*(?:of\s*the\s*(?:PoS|Sustainability\s*Declaration))?[\s:]*([A-Za-z0-9\-]+)", text, re.IGNORECASE)
-    batch_no_match = re.search(r"Certificate\s*Number[\s:]*([A-Za-z0-9\-]+)", text, re.IGNORECASE)
+    cert_id_match = re.search(
+        r"Unique\s*(?:Number|No\.?)\s*(?:of\s*the\s*(?:PoS|Sustainability\s*Declaration))?[\s:]*([A-Za-z0-9\-]+)",
+        text,
+        re.IGNORECASE,
+    )
+    batch_no_match = re.search(
+        r"Certificate\s*Number[\s:]*([A-Za-z0-9\-]+)", text, re.IGNORECASE
+    )
     vol_match = re.search(r"(?:Quantity|Volume)[\s:]*([\d\.,]+)", text, re.IGNORECASE)
-    feedstock_match = re.search(r"(?:Type\s*of\s*Raw\s*Material|Type\s*of\s*product)[\s:]*([A-Za-z\s\(\)]+)", text, re.IGNORECASE)
-    pathway_match = re.search(r"Product\s*specification[\s:]*([A-Za-z\s\(\)]+)", text, re.IGNORECASE)
-    ghg_match = re.search(r"Energy\s*content\s*\(MJ\)[\s:]*([\d\.,]+)", text, re.IGNORECASE)
-    origin_match = re.search(r"Country\s*of\s*[Oo]rigin.*?[\s:]*([A-Za-z\s]+)", text, re.IGNORECASE | re.DOTALL)
-    date_match = re.search(r"Date\s*of\s*[Ii]ssuance.*?[\s:]*([\d\-/]+|[A-Za-z]+\s+\d{1,2},?\s+\d{4})", text, re.IGNORECASE)
+    feedstock_match = re.search(
+        r"(?:Type\s*of\s*Raw\s*Material|Type\s*of\s*product)[\s:]*([A-Za-z\s\(\)]+)",
+        text,
+        re.IGNORECASE,
+    )
+    pathway_match = re.search(
+        r"Product\s*specification[\s:]*([A-Za-z\s\(\)]+)", text, re.IGNORECASE
+    )
+    ghg_match = re.search(
+        r"Energy\s*content\s*\(MJ\)[\s:]*([\d\.,]+)", text, re.IGNORECASE
+    )
+    origin_match = re.search(
+        r"Country\s*of\s*[Oo]rigin.*?[\s:]*([A-Za-z\s]+)",
+        text,
+        re.IGNORECASE | re.DOTALL,
+    )
+    date_match = re.search(
+        r"Date\s*of\s*[Ii]ssuance.*?[\s:]*([\d\-/]+|[A-Za-z]+\s+\d{1,2},?\s+\d{4})",
+        text,
+        re.IGNORECASE,
+    )
 
     issuer = "Unknown"
     if "ISCC EU" in text:
@@ -216,9 +241,15 @@ def _extract_with_regex_fallback(file_path: str) -> dict:
     except:
         ghg = None
 
-    feedstock = str(feedstock_match.group(1).strip().split('\n')[0]) if feedstock_match else None
-    pathway = str(pathway_match.group(1).strip().split('\n')[0]) if pathway_match else None
-    origin = str(origin_match.group(1).strip().split('\n')[0]) if origin_match else None
+    feedstock = (
+        str(feedstock_match.group(1).strip().split("\n")[0])
+        if feedstock_match
+        else None
+    )
+    pathway = (
+        str(pathway_match.group(1).strip().split("\n")[0]) if pathway_match else None
+    )
+    origin = str(origin_match.group(1).strip().split("\n")[0]) if origin_match else None
     if origin and origin.lower().startswith("of the"):
         origin = None
 
@@ -244,13 +275,15 @@ def _extract_with_regex_fallback(file_path: str) -> dict:
         "RecipientName": None,
         "GHGSavings_Percent": None,
         "Raw_Text_Preview": text[:500],
-        "_extraction_method": "regex_fallback"
+        "_extraction_method": "regex_fallback",
     }
 
 
 def process_certificate_upload_task(log_id: int, file_path: str):
     db: Session = SessionLocal()
-    log = db.query(models.FileUploadLog).filter(models.FileUploadLog.id == log_id).first()
+    log = (
+        db.query(models.FileUploadLog).filter(models.FileUploadLog.id == log_id).first()
+    )
     if not log:
         db.close()
         return
@@ -273,13 +306,21 @@ def process_certificate_upload_task(log_id: int, file_path: str):
             extraction_method = "Ollama LLM (qwen2.5vl)"
             print(f"[Certificates] Ollama extraction succeeded for {file_path}")
         except Exception as ollama_err:
-            print(f"[Certificates] Ollama unavailable ({ollama_err}), using regex fallback")
+            print(
+                f"[Certificates] Ollama unavailable ({ollama_err}), using regex fallback"
+            )
             parsed_json = _extract_with_regex_fallback(file_path)
             extraction_method = "regex_fallback"
 
         # --- Map extracted fields to DB model ---
-        cert_id = str(parsed_json.get("UniqueNumber") or f"CERT-PDF-{datetime.now().strftime('%H%M%S')}")
-        batch_no = str(parsed_json.get("CertificateNumber") or f"BATCH-{datetime.now().strftime('%H%M%S')}")
+        cert_id = str(
+            parsed_json.get("UniqueNumber")
+            or f"CERT-PDF-{datetime.now().strftime('%H%M%S')}"
+        )
+        batch_no = str(
+            parsed_json.get("CertificateNumber")
+            or f"BATCH-{datetime.now().strftime('%H%M%S')}"
+        )
 
         try:
             vol = float(parsed_json.get("Quantity") or 0.0)
@@ -304,14 +345,20 @@ def process_certificate_upload_task(log_id: int, file_path: str):
                 pass
 
         # --- Check for duplicates ---
-        existing = db.query(models.Certificate).filter(models.Certificate.CertificateID == cert_id).first()
+        existing = (
+            db.query(models.Certificate)
+            .filter(models.Certificate.CertificateID == cert_id)
+            .first()
+        )
         if existing:
-            skipped.append({
-                "row": 1,
-                "id": cert_id,
-                "reason": "Certificate ID already exists",
-                "extracted_data": parsed_json
-            })
+            skipped.append(
+                {
+                    "row": 1,
+                    "id": cert_id,
+                    "reason": "Certificate ID already exists",
+                    "extracted_data": parsed_json,
+                }
+            )
         else:
             new_cert = models.Certificate(
                 CertificateID=cert_id,
@@ -323,7 +370,7 @@ def process_certificate_upload_task(log_id: int, file_path: str):
                 CountryOfOrigin=origin,
                 IssuingBody=issuer,
                 IssueDate=issue_date,
-                FileLink=str(file_path)
+                FileLink=str(file_path),
             )
             db.add(new_cert)
             db.commit()
@@ -343,7 +390,7 @@ def process_certificate_upload_task(log_id: int, file_path: str):
         "message": log.summary,
         "successful": successful,
         "skipped": skipped,
-        "errors": errors
+        "errors": errors,
     }
     db.commit()
     db.close()
@@ -353,15 +400,17 @@ def process_certificate_upload_task(log_id: int, file_path: str):
 async def upload_certificates_async(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     """Upload a PDF certificate and process it synchronously or asynchronously."""
-    if not file.filename.endswith(('.pdf', '.PDF')):
-        raise HTTPException(status_code=400, detail="Only PDF files are supported for Certificates.")
+    if not file.filename.endswith((".pdf", ".PDF")):
+        raise HTTPException(
+            status_code=400, detail="Only PDF files are supported for Certificates."
+        )
 
-    today_dir = os.path.join(UPLOAD_DIR, datetime.today().strftime('%Y-%m-%d'))
+    today_dir = os.path.join(UPLOAD_DIR, datetime.today().strftime("%Y-%m-%d"))
     os.makedirs(today_dir, exist_ok=True)
-    
+
     safe_filename = file.filename.replace(" ", "_").replace("/", "")
     file_path = os.path.join(today_dir, safe_filename)
 
@@ -369,9 +418,7 @@ async def upload_certificates_async(
         shutil.copyfileobj(file.file, buffer)
 
     new_log = models.FileUploadLog(
-        filename=file.filename,
-        file_path=file_path,
-        status="PENDING"
+        filename=file.filename, file_path=file_path, status="PENDING"
     )
     db.add(new_log)
     db.commit()
@@ -382,8 +429,9 @@ async def upload_certificates_async(
     return AsyncUploadResponse(
         log_id=new_log.id,
         message="File uploaded successfully. Processing in background.",
-        status="PENDING"
+        status="PENDING",
     )
+
 
 @router.get("/upload-logs", response_model=PaginatedResponse[UploadLogRead])
 def list_upload_logs(
@@ -395,10 +443,12 @@ def list_upload_logs(
     has_errors: Optional[bool] = None,
     has_skipped: Optional[bool] = None,
     has_successful: Optional[bool] = None,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     """List recent file upload logs for certificates only."""
-    query = db.query(models.FileUploadLog).filter(models.FileUploadLog.file_path.contains('certificates'))
+    query = db.query(models.FileUploadLog).filter(
+        models.FileUploadLog.file_path.contains("certificates")
+    )
 
     if date_start:
         query = query.filter(func.date(models.FileUploadLog.timestamp) >= date_start)
@@ -406,25 +456,32 @@ def list_upload_logs(
         query = query.filter(func.date(models.FileUploadLog.timestamp) <= date_end)
     if status:
         query = query.filter(models.FileUploadLog.status == status)
-        
+
     if has_errors is True:
-        query = query.filter(~models.FileUploadLog.summary.ilike('% 0 errors.'))
+        query = query.filter(~models.FileUploadLog.summary.ilike("% 0 errors."))
 
     if has_skipped is True:
-        query = query.filter(~models.FileUploadLog.summary.ilike('% 0 skipped%'))
+        query = query.filter(~models.FileUploadLog.summary.ilike("% 0 skipped%"))
 
     if has_successful is True:
-        query = query.filter(~models.FileUploadLog.summary.ilike('% 0 successful%'))
+        query = query.filter(~models.FileUploadLog.summary.ilike("% 0 successful%"))
 
     total = query.count()
-    logs = query.order_by(models.FileUploadLog.timestamp.desc()).offset((page - 1) * size).limit(size).all()
+    logs = (
+        query.order_by(models.FileUploadLog.timestamp.desc())
+        .offset((page - 1) * size)
+        .limit(size)
+        .all()
+    )
     return PaginatedResponse(items=logs, total=total, page=page, size=size)
 
 
 @router.get("/upload-logs/{log_id}", response_model=UploadLogDetails)
 def get_upload_status(log_id: int, db: Session = Depends(get_db)):
     """Get the details of a specific certificate upload log."""
-    log = db.query(models.FileUploadLog).filter(models.FileUploadLog.id == log_id).first()
+    log = (
+        db.query(models.FileUploadLog).filter(models.FileUploadLog.id == log_id).first()
+    )
     if not log:
         raise HTTPException(status_code=404, detail="Upload log not found")
     return log
@@ -432,7 +489,9 @@ def get_upload_status(log_id: int, db: Session = Depends(get_db)):
 
 @router.get("/upload-logs/{log_id}/download")
 def download_upload_file(log_id: int, db: Session = Depends(get_db)):
-    log = db.query(models.FileUploadLog).filter(models.FileUploadLog.id == log_id).first()
+    log = (
+        db.query(models.FileUploadLog).filter(models.FileUploadLog.id == log_id).first()
+    )
     if not log or not os.path.exists(log.file_path):
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(path=log.file_path, filename=log.filename)
@@ -441,23 +500,24 @@ def download_upload_file(log_id: int, db: Session = Depends(get_db)):
 @router.get("/upload-logs/{log_id}/preview")
 def preview_upload_file(log_id: int, db: Session = Depends(get_db)):
     """Preview the explicitly extracted text of the PDF."""
-    log = db.query(models.FileUploadLog).filter(models.FileUploadLog.id == log_id).first()
+    log = (
+        db.query(models.FileUploadLog).filter(models.FileUploadLog.id == log_id).first()
+    )
     if not log or not os.path.exists(log.file_path):
         raise HTTPException(status_code=404, detail="File not found")
-    
+
     try:
         text = ""
         with pdfplumber.open(log.file_path) as pdf:
             # just preview the first page
             if len(pdf.pages) > 0:
                 text = pdf.pages[0].extract_text() or ""
-        
+
         # We will pack the rows dynamically to mimic the frontend table structure
-        rows = [{"Text Content": line} for line in text.split("\n") if line.strip()][:50]
-        return {
-            "columns": ["Text Content"],
-            "rows": rows
-        }
+        rows = [{"Text Content": line} for line in text.split("\n") if line.strip()][
+            :50
+        ]
+        return {"columns": ["Text Content"], "rows": rows}
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -465,15 +525,15 @@ def preview_upload_file(log_id: int, db: Session = Depends(get_db)):
 
 @router.delete("/upload-logs/{log_id}", status_code=200)
 def delete_upload_log(
-    log_id: int,
-    delete_record: bool = False,
-    db: Session = Depends(get_db)
+    log_id: int, delete_record: bool = False, db: Session = Depends(get_db)
 ):
     """
     Delete an upload log entry and its PDF file from disk.
     If delete_record=true, also deletes the associated certificate DB record.
     """
-    log = db.query(models.FileUploadLog).filter(models.FileUploadLog.id == log_id).first()
+    log = (
+        db.query(models.FileUploadLog).filter(models.FileUploadLog.id == log_id).first()
+    )
     if not log:
         raise HTTPException(status_code=404, detail="Upload log not found")
 
@@ -485,9 +545,11 @@ def delete_upload_log(
         # Find associated cert via FileLink or by matching CertificateID from log details
         cert_deleted_count = 0
         if log.file_path:
-            certs = db.query(models.Certificate).filter(
-                models.Certificate.FileLink == log.file_path
-            ).all()
+            certs = (
+                db.query(models.Certificate)
+                .filter(models.Certificate.FileLink == log.file_path)
+                .all()
+            )
             for cert in certs:
                 db.delete(cert)
                 cert_deleted_count += 1
@@ -499,9 +561,11 @@ def delete_upload_log(
                 if successful:
                     cert_id = successful[0].get("id")
                     if cert_id:
-                        cert = db.query(models.Certificate).filter(
-                            models.Certificate.CertificateID == cert_id
-                        ).first()
+                        cert = (
+                            db.query(models.Certificate)
+                            .filter(models.Certificate.CertificateID == cert_id)
+                            .first()
+                        )
                         if cert:
                             db.delete(cert)
                             cert_deleted_count += 1
@@ -531,7 +595,7 @@ def delete_upload_log(
         "message": "Upload log deleted successfully",
         "log_id": log_id,
         "file_deleted": deleted_file,
-        "certificate_record_deleted": deleted_cert
+        "certificate_record_deleted": deleted_cert,
     }
 
 
@@ -545,7 +609,7 @@ def list_certificates(
     issuing_body: Optional[str] = None,
     issue_date_start: Optional[date] = None,
     issue_date_end: Optional[date] = None,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ) -> PaginatedResponse[CertificateRead]:
     """List all PoS/PoC certificate records with pagination and filtering."""
     query = db.query(models.Certificate)
