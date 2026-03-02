@@ -55,3 +55,10 @@ backend/test_out.txt
 backend/test_output.txt
 backend/c1_out.txt
 backend/c3_out.txt
+
+# Mac startup script runtime files
+.backend.pid
+.frontend.pid
+backend.log
+frontend.log
+backend/.env

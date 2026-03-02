@@ -6,13 +6,16 @@ python-multipart==0.0.9
 
 # Database
 sqlalchemy==2.0.36
-psycopg2-binary==2.9.10
+psycopg2-binary==2.9.10          # works on macOS (Apple Silicon & Intel)
 
 # Data Processing
 pandas
 openpyxl
 xlrd
 pdfplumber
+
+# Environment variables (.env file support)
+python-dotenv
 
 # Testing & Development
 pytest
