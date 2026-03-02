@@ -497,32 +497,6 @@ def download_upload_file(log_id: int, db: Session = Depends(get_db)):
     return FileResponse(path=log.file_path, filename=log.filename)
 
 
-@router.get("/upload-logs/{log_id}/preview")
-def preview_upload_file(log_id: int, db: Session = Depends(get_db)):
-    """Preview the explicitly extracted text of the PDF."""
-    log = (
-        db.query(models.FileUploadLog).filter(models.FileUploadLog.id == log_id).first()
-    )
-    if not log or not os.path.exists(log.file_path):
-        raise HTTPException(status_code=404, detail="File not found")
-
-    try:
-        text = ""
-        with pdfplumber.open(log.file_path) as pdf:
-            # just preview the first page
-            if len(pdf.pages) > 0:
-                text = pdf.pages[0].extract_text() or ""
-
-        # We will pack the rows dynamically to mimic the frontend table structure
-        rows = [{"Text Content": line} for line in text.split("\n") if line.strip()][
-            :50
-        ]
-        return {"columns": ["Text Content"], "rows": rows}
-
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
 @router.delete("/upload-logs/{log_id}", status_code=200)
 def delete_upload_log(
     log_id: int, delete_record: bool = False, db: Session = Depends(get_db)

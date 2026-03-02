@@ -32,9 +32,9 @@
 1. **Install & start PostgreSQL:**
 
    ```bash
-   brew install postgresql@15
-   brew services start postgresql@15
-   export PATH="/opt/homebrew/opt/postgresql@15/bin:$PATH"
+   brew install postgresql@18
+   brew services start postgresql@18
+   export PATH="/opt/homebrew/opt/postgresql@18/bin:$PATH"
    ```
 
 2. **Create the database user and database:**

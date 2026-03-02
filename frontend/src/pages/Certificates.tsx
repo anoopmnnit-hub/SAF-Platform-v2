@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { Certificate, getCertificates, createCertificate, updateCertificate, deleteCertificate, CertificateFilters, uploadCertificates, getCertificateUploadStatus, getCertificateUploadLogs, UploadLog, previewCertificateUpload, deleteCertificateUploadLog, UploadLogFilters, API_BASE_URL } from "../api";
+import { Certificate, getCertificates, createCertificate, updateCertificate, deleteCertificate, CertificateFilters, uploadCertificates, getCertificateUploadStatus, getCertificateUploadLogs, UploadLog, deleteCertificateUploadLog, UploadLogFilters, API_BASE_URL } from "../api";
 import SmartDateInput from "../components/SmartDateInput";
 
 function formatDate(iso: string): string {
@@ -702,9 +702,7 @@ function UploadFeedback({ log, onDismiss }: { log: UploadLog; onDismiss: () => v
       (results?.skipped?.length && results.skipped.length > 0 ? "skipped" : "successful")
   );
 
-  const [previewData, setPreviewData] = useState<{ columns: string[], rows: Record<string, any>[] } | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
 
   const toggle = (cat: string) => setOpenCategory(openCategory === cat ? null : cat);
 
@@ -712,32 +710,17 @@ function UploadFeedback({ log, onDismiss }: { log: UploadLog; onDismiss: () => v
     window.open(`${API_BASE_URL}/api/v1/certificates/upload-logs/${log.id}/download`, "_blank");
   };
 
-  const loadPreview = async () => {
-    if (previewData) {
-      setPreviewData(null);
-      return;
-    }
-    setPreviewLoading(true);
-    setPreviewError(null);
-    try {
-      const data = await previewCertificateUpload(log.id);
-      setPreviewData(data);
-    } catch (err: any) {
-      setPreviewError(err.message || "Failed to load preview");
-    } finally {
-      setPreviewLoading(false);
-    }
-  };
+  const togglePreview = () => setShowPreview(!showPreview);
 
   return (
     <div className="modal-overlay" onClick={onDismiss}>
-      <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: previewData ? 800 : 500, width: "100%" }}>
+      <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: showPreview ? 1000 : 500, width: "100%", transition: "max-width 0.3s ease" }}>
         <div className="modal-header">
           <h2 className="modal-title">📤 Upload Results: {log.filename}</h2>
           <div style={{ display: "flex", gap: "8px" }}>
             <button className="btn btn-primary" style={{ padding: "4px 8px", fontSize: 11 }} onClick={handleDownload}>⬇ Download PDF</button>
-            <button className="btn btn-secondary" style={{ padding: "4px 8px", fontSize: 11, background: previewData ? "#e5e7eb" : undefined }} onClick={loadPreview}>
-              {previewData ? "Hide Details" : "👁 Read PDF"}
+            <button className="btn btn-secondary" style={{ padding: "4px 8px", fontSize: 11, background: showPreview ? "#e5e7eb" : undefined }} onClick={togglePreview}>
+              {showPreview ? "👁 Hide PDF" : "👁 Read PDF"}
             </button>
             <button className="btn btn-secondary" style={{ padding: "4px 8px", fontSize: 11 }} onClick={onDismiss}>✕ Close</button>
           </div>
@@ -822,17 +805,13 @@ function UploadFeedback({ log, onDismiss }: { log: UploadLog; onDismiss: () => v
             </>
           )}
 
-          {previewLoading && <div style={{ marginTop: 16, fontSize: 13, color: "#6b7280" }}>Loading preview...</div>}
-          {previewError && <div style={{ marginTop: 16, fontSize: 13, color: "#b91c1c" }}>{previewError}</div>}
-
-          {previewData && (
+          {showPreview && (
             <div style={{ marginTop: 16, borderTop: "1px solid #e5e7eb", paddingTop: 16 }}>
-              <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>Extracted Text</h3>
-              <div style={{ overflowX: "auto", border: "1px solid #e5e7eb", borderRadius: 6, maxHeight: 300, overflowY: "auto", padding: 12, background: "#f9fafb" }}>
-                <pre style={{ margin: 0, fontSize: 11, color: "#374151", whiteSpace: "pre-wrap" }}>
-                  {previewData.rows.map(r => r["Text Content"]).join("\n")}
-                </pre>
-              </div>
+              <iframe
+                src={`${API_BASE_URL}/api/v1/certificates/upload-logs/${log.id}/download`}
+                style={{ width: "100%", height: "600px", border: "1px solid #e5e7eb", borderRadius: 6 }}
+                title="PDF Preview"
+              />
             </div>
           )}
         </div>

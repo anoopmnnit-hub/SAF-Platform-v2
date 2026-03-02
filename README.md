@@ -73,7 +73,7 @@ If you prefer to set things up manually, follow these steps:
 |---|---|---|
 | **Python 3.10+** | `brew install python` | python.org |
 | **Node.js 18+** | `brew install node` | nodejs.org |
-| **PostgreSQL** | `brew install postgresql@15` | postgresql.org |
+| **PostgreSQL** | `brew install postgresql@18` | postgresql.org |
 | **Ollama** (optional, for AI extraction) | [ollama.com](https://ollama.com) | [ollama.com](https://ollama.com) |
 
 After installing Ollama, pull the required model:
@@ -85,8 +85,8 @@ ollama pull qwen2.5:3b
 
 ```bash
 # 1. Start PostgreSQL
-brew services start postgresql@15
-export PATH="/opt/homebrew/opt/postgresql@15/bin:$PATH"
+brew services start postgresql@18
+export PATH="/opt/homebrew/opt/postgresql@18/bin:$PATH"
 
 # 2. Create DB user and database
 psql postgres -c "CREATE USER saf_user WITH PASSWORD 'saf_password';"

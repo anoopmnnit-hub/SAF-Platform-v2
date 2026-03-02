@@ -53,7 +53,7 @@ echo -e "${GREEN}[ DB ] Database ready.${NC}"
 echo ""
 
 # ── Node.js health-check ──────────────────────────────────────────────────────
-# Installing postgresql@15 upgrades icu4c, which can break older Node builds
+# Installing postgresql@18 upgrades icu4c, which can break older Node builds
 # compiled against the previous icu4c version (dyld error at startup).
 echo -e "${YELLOW}[ NODE ] Checking Node.js health...${NC}"
 if ! node --version &>/dev/null; then

@@ -339,10 +339,6 @@ export function getCertificateUploadLogs(filters: UploadLogFilters = {}): Promis
   return request<PaginatedResponse<UploadLog>>(`/api/v1/certificates/upload-logs${qs}`);
 }
 
-export function previewCertificateUpload(logId: number) {
-  return request<{ columns: string[], rows: Record<string, any>[] }>(`/api/v1/certificates/upload-logs/${logId}/preview`);
-}
-
 export function deleteCertificateUploadLog(logId: number, deleteRecord: boolean = false): Promise<{ message: string; file_deleted: boolean; certificate_record_deleted: boolean }> {
   return fetch(`${API_BASE_URL}/api/v1/certificates/upload-logs/${logId}?delete_record=${deleteRecord}`, {
     method: "DELETE",
