@@ -808,7 +808,7 @@ function UploadFeedback({ log, onDismiss }: { log: UploadLog; onDismiss: () => v
           {showPreview && (
             <div style={{ marginTop: 16, borderTop: "1px solid #e5e7eb", paddingTop: 16 }}>
               <iframe
-                src={`${API_BASE_URL}/api/v1/certificates/upload-logs/${log.id}/download`}
+                src={`${API_BASE_URL}/api/v1/certificates/upload-logs/${log.id}/view`}
                 style={{ width: "100%", height: "600px", border: "1px solid #e5e7eb", borderRadius: 6 }}
                 title="PDF Preview"
               />

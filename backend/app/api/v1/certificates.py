@@ -497,6 +497,22 @@ def download_upload_file(log_id: int, db: Session = Depends(get_db)):
     return FileResponse(path=log.file_path, filename=log.filename)
 
 
+@router.get("/upload-logs/{log_id}/view")
+def view_upload_file(log_id: int, db: Session = Depends(get_db)):
+    log = (
+        db.query(models.FileUploadLog).filter(models.FileUploadLog.id == log_id).first()
+    )
+    if not log or not os.path.exists(log.file_path):
+        raise HTTPException(status_code=404, detail="File not found")
+
+    return FileResponse(
+        path=log.file_path,
+        media_type="application/pdf",
+        content_disposition_type="inline",
+        filename=log.filename,
+    )
+
+
 @router.delete("/upload-logs/{log_id}", status_code=200)
 def delete_upload_log(
     log_id: int, delete_record: bool = False, db: Session = Depends(get_db)
