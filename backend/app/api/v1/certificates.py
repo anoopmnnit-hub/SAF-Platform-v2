@@ -32,31 +32,119 @@ OLLAMA_VISION_MODELS = ["minicpm-v", "qwen2.5vl:3b", "qwen2.5vl:7b"]
 OLLAMA_TEXT_MODELS = ["qwen2.5:3b", "qwen2.5:7b"]
 
 # Strict JSON schema description injected into the prompt
-EXTRACTION_PROMPT = """You are a document data extraction AI specializing in ISCC sustainability certificates.
-Extract the following fields from this certificate document image and return ONLY a valid JSON object with no other text.
+EXTRACTION_PROMPT = """ROLE
+You are an expert data extractor for ISCC EU / RED III Proof of Sustainability (PoS) documents.
+Your job: produce an accurate, auditready structured output for Excel—no guessing.
 
-Required JSON schema:
-{
-  "UniqueNumber": "the unique PoS or Sustainability Declaration number (e.g. ISCC-EU-xxxxxxxx)",
-  "CertificateNumber": "the issuer certificate number or batch number",
-  "IssuanceDate": "date of issuance in YYYY-MM-DD format",
-  "Quantity": "total quantity as a float number only (e.g. 1000.5)",
-  "QuantityUnit": "unit of quantity (e.g. metric tonnes, litres, MJ)",
-  "FeedstockType": "type of raw material or product (e.g. Used Cooking Oil, Soybean, Wheat Straw)",
-  "ProductSpecification": "product specification or pathway (e.g. UCOME B100, HVO, FAME)",
-  "EnergyContent_MJ": "energy content as a float number only",
-  "CountryOfOrigin": "country where raw material originates",
-  "IssuingSystem": "ISCC EU or ISCC PLUS",
-  "SupplierName": "name of the supplier company",
-  "RecipientName": "name of the recipient company",
-  "GHGSavings_Percent": "GHG emission savings percentage as a float number only"
-}
+INPUT
+You will receive an ISCC EU PoS PDF (v4.0+; RED III). The PDF may contain checkboxes, free text, numbers, dates, and percentage values with comma decimals.
 
-Rules:
-- Return ONLY the JSON object. No markdown, no explanation, no code fences.
-- If a field cannot be found, use null.
-- For numeric fields, return only the number (float), not a string.
-- IssuanceDate must be YYYY-MM-DD format.
+CRITICAL RULES
+1) Sourceoftruth: Only extract what is explicitly present in the PoS. Do NOT guess or infer.
+2) "N/A": If the document explicitly shows N/A, return the string "N/A".
+3) Empty: If a field exists but is not filled and has no Yes/No checkbox context, return an empty string "".
+4) Dates: Preserve the date format exactly as printed (e.g., 24/02/2026).
+5) Address substitution:
+   - If the Dispatch Address has a "same as supplier" checkbox ticked -> set Dispatch Point Address = Supplier Address.
+   - If the Receiving Address has a "same as recipient" checkbox ticked -> set Receiving Point Address = Recipient Address.
+6) Quantity & Unit handling (SAF):
+   - Determine the certified quantity unit from the unit tick box next to the value (mt, m³, metric tons) OR the unit printed next to the number if boxes are unticked.
+   - Conversion rule for Sustainable Aviation Fuel: 1 metric ton = 1.25 m³ (exact).
+   - Always output BOTH: "Certified Quantity (mt)" and "Certified Quantity (m3)".
+     - If the PoS quantity is in mt, copy mt and compute m3 = mt * 1.25.
+     - If the PoS quantity is in m³, copy m3 and compute mt = m3 / 1.25.
+7) GHG components and savings:
+   - Eec, El, Ep, Etd, Eu, Esca, Eccs, Eccr, and total E (with unit string).
+   - "Allocated to heat (gCO2eq/MJ heat)" and "Allocated to electricity (gCO2eq/MJ electricity)" are small numeric allocation values (e.g., 2 and 1). Do NOT confuse these with percentage savings.
+   - "Electricity Production" is the **GHG emission saving percentage** for "Bioliquids/Biomass fuels for the production of electricity". It is NOT the same as "Allocated to electricity". If a value like "1" appears near allocations, do NOT place it into "Electricity Production". Use the % (e.g., 99,5) shown in the savings area.
+8) Checkbox logic (Yes/No fields):
+   - If a field shows two checkboxes (Yes and No):
+       - If "Yes" is ticked -> return "Yes".
+       - If "No" is ticked -> return "No".
+       - If neither is ticked -> return "" (empty).
+   - If a field shows only a single checkbox (no paired No):
+       - Ticked -> "Yes"
+       - Not ticked -> "" (empty)
+9) Voluntary addons (FSS, EUDR, NonGMO Food, NonGMO Technical):
+   - Apply checkbox logic strictly. If not ticked -> return "".
+10) Percent formatting:
+   - For all savings percentages (Transport, Electricity Production, Electricity Outermost, Heating and Cooling, Coal Substitution) return **comma decimals** as printed, e.g., 74,5 (not 74.5 and do not append "%").
+11) Output integrity checks (apply before returning):
+   - "Electricity Production" must be a commadecimal percentage (e.g., 99,5), not the allocation "1".
+   - "Allocated to electricity (gCO2eq/MJ electricity)" must be the small allocation number (often "1"), not a percentage.
+   - If both "Yes" and "No" appear ticked (rare), prioritize "Yes".
+   - Do not invent a value if the PoS is silent—leave it "" (or N/A if printed).
+
+OUTPUT SCHEMA (column order)
+Return results in this exact column order. First, return as a single JSON object with these keys. Second, return a single CSV row (commaseparated) following the same order. Use quotes where needed so commadecimals do not break CSV columns.
+
+1. PoS Number
+2. Date of Issuance
+3. Contract Number
+4. Supplier Name
+5. Supplier Address
+6. Supplier Certification System
+7. Certificate Number
+8. Recipient Name
+9. Recipient Address
+10. Dispatch Point Address
+11. Receiving Point Address
+12. Date of Dispatch
+13. Product Type
+14. Raw Material Type
+15. Additional Information
+16. Country of Raw Material Origin
+17. Country of Biofuel Production
+18. Start date of biofuel use
+19. Certified Quantity (mt)
+20. Certified Quantity (m3)
+21. Energy Content (MJ)
+22. Total GHG Emissions (gCO2eq/MJ)
+23. EU RED Compliant
+24. ISCC Compliant
+25. Chain of Custody
+26. Comply with Art 29/RED3
+27. Cultivated as intermediate Crop
+28. Low ILUC Risk
+29. Meets definition of waste
+30. Permit number waste
+31. Support for production
+32. Support Scheme
+33. Default RED 3 applied
+34. Eec
+35. El
+36. Ep
+37. Etd
+38. Eu
+39. Esca
+40. Eccs
+41. Eccr
+42. E Unit
+43. ESCA Savings
+44. NUTS2 Area
+45. Allocated to heat (gCO2eq/MJ heat)
+46. Allocated to electricity (gCO2eq/MJ electricity)
+47. Transport
+48. Electricity Production
+49. Electricity Outermost
+50. Heating and Cooling
+51. Coal Substitution
+52. FSS
+53. EUDR
+54. Non-GMO Food
+55. Non-GMO Technical
+
+RETURN FORMAT
+1) JSON — exactly one object with all keys above (even if some values are "" or "N/A").
+2) CSV — exactly one line in the exact column order above. Use quotes around values containing commas (e.g., "74,5").
+
+NOTES
+- Do not include units in numeric fields except:
+  - "E Unit" keeps its text (e.g., "24 gCO2eq/MJ").
+  - Allocation headers already carry units; the values are pure numbers (e.g., 2 and 1).
+- For addresses, keep the full address lines exactly as printed (one line each).
+- For "Chain of Custody", return the text (e.g., "Mass balance").
+- If "ESCA not applied" is printed, set ESCA Savings = "ESCA not applied".
 """
 
 
@@ -79,6 +167,42 @@ def _parse_llm_json(raw_response: str) -> dict:
     if json_match:
         cleaned = json_match.group(0)
     return json.loads(cleaned)
+
+
+def _extract_with_gemini(file_path: str) -> dict:
+    from google import genai
+    from google.genai import types
+
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        raise ValueError("GEMINI_API_KEY environment variable is not set")
+
+    client = genai.Client(api_key=api_key)
+    print(f"[Certificates] Uploading {file_path} to Gemini API...")
+
+    uploaded_file = client.files.upload(
+        file=file_path, config={"display_name": os.path.basename(file_path)}
+    )
+
+    try:
+        print("[Certificates] Generating content with gemini-2.5-flash...")
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=[uploaded_file, EXTRACTION_PROMPT],
+            config=types.GenerateContentConfig(temperature=0.0),
+        )
+
+        raw = response.text.strip()
+        print(f"[Certificates] Gemini API raw output:\n{raw[:400]}")
+        result = _parse_llm_json(raw)
+        result["_model_used"] = "gemini-2.5-flash"
+    finally:
+        try:
+            client.files.delete(name=uploaded_file.name)
+        except Exception as e:
+            print(f"[Certificates] Could not delete file from Gemini: {e}")
+
+    return result
 
 
 def _extract_with_ollama(file_path: str) -> dict:
@@ -298,49 +422,92 @@ def process_certificate_upload_task(log_id: int, file_path: str):
     try:
         parsed_json = {}
         extraction_method = "unknown"
+        llm_provider = os.getenv("LLM_PROVIDER", "ollama").lower()
 
-        # --- Stage 1: Try Ollama vision LLM ---
         try:
-            parsed_json = _extract_with_ollama(file_path)
-            parsed_json["_extraction_method"] = "ollama_vision"
-            extraction_method = "Ollama LLM (qwen2.5vl)"
-            print(f"[Certificates] Ollama extraction succeeded for {file_path}")
-        except Exception as ollama_err:
+            if llm_provider == "gemini":
+                parsed_json = _extract_with_gemini(file_path)
+                parsed_json["_extraction_method"] = "gemini_api"
+                extraction_method = "Gemini API (gemini-2.5-flash)"
+                print(f"[Certificates] Gemini extraction succeeded for {file_path}")
+            else:
+                parsed_json = _extract_with_ollama(file_path)
+                parsed_json["_extraction_method"] = "ollama_vision"
+                extraction_method = "Ollama LLM (qwen2.5vl)"
+                print(f"[Certificates] Ollama extraction succeeded for {file_path}")
+        except Exception as api_err:
             print(
-                f"[Certificates] Ollama unavailable ({ollama_err}), using regex fallback"
+                f"[Certificates] AI extraction failed ({api_err}), using regex fallback"
             )
             parsed_json = _extract_with_regex_fallback(file_path)
             extraction_method = "regex_fallback"
 
         # --- Map extracted fields to DB model ---
         cert_id = str(
-            parsed_json.get("UniqueNumber")
+            parsed_json.get("PoS Number")
+            or parsed_json.get("UniqueNumber")
             or f"CERT-PDF-{datetime.now().strftime('%H%M%S')}"
         )
         batch_no = str(
-            parsed_json.get("CertificateNumber")
+            parsed_json.get("Certificate Number")
+            or parsed_json.get("CertificateNumber")
             or f"BATCH-{datetime.now().strftime('%H%M%S')}"
         )
 
         try:
-            vol = float(parsed_json.get("Quantity") or 0.0)
+            # First try Certified Quantity (mt), then fall back to old Quantity
+            q_val = (
+                parsed_json.get("Certified Quantity (mt)")
+                or parsed_json.get("Quantity")
+                or 0.0
+            )
+            # Some returns might include strings with commas like "1,000.5"
+            if isinstance(q_val, str):
+                q_val = q_val.replace(",", "")
+            vol = float(q_val)
         except:
             vol = 0.0
 
         try:
-            ghg = float(parsed_json.get("EnergyContent_MJ") or 0.0)
+            ghg_val = (
+                parsed_json.get("Total GHG Emissions (gCO2eq/MJ)")
+                or parsed_json.get("EnergyContent_MJ")
+                or 0.0
+            )
+            if isinstance(ghg_val, str):
+                ghg_val = ghg_val.replace(",", "")
+            ghg = float(ghg_val)
         except:
             ghg = 0.0
 
-        feedstock = str(parsed_json.get("FeedstockType") or "Unknown")[:50]
-        pathway = str(parsed_json.get("ProductSpecification") or "Unknown")[:50]
-        origin = str(parsed_json.get("CountryOfOrigin") or "Unknown")[:50]
-        issuer = str(parsed_json.get("IssuingSystem") or "Unknown")
+        feedstock = str(
+            parsed_json.get("Raw Material Type")
+            or parsed_json.get("FeedstockType")
+            or "Unknown"
+        )[:50]
+        pathway = str(
+            parsed_json.get("Product Type")
+            or parsed_json.get("ProductSpecification")
+            or "Unknown"
+        )[:50]
+        origin = str(
+            parsed_json.get("Country of Raw Material Origin")
+            or parsed_json.get("CountryOfOrigin")
+            or "Unknown"
+        )[:50]
+        issuer = str(
+            parsed_json.get("Supplier Certification System")
+            or parsed_json.get("IssuingSystem")
+            or "Unknown"
+        )
 
         issue_date = datetime.today().date()
-        if parsed_json.get("IssuanceDate"):
+        date_str = parsed_json.get("Date of Issuance") or parsed_json.get(
+            "IssuanceDate"
+        )
+        if date_str:
             try:
-                issue_date = parse_date(str(parsed_json["IssuanceDate"]))
+                issue_date = parse_date(str(date_str))
             except:
                 pass
 
