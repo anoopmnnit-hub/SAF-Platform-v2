@@ -217,6 +217,7 @@ def _extract_with_ollama(file_path: str) -> dict:
     # ── Stage 1: Vision LLM ──────────────────────────────────────────────────
     # Render PDF pages to in-memory images
     images = []
+    vision_errors = []
     try:
         from pdf2image import convert_from_path
 
@@ -257,9 +258,11 @@ def _extract_with_ollama(file_path: str) -> dict:
                 return result
             except Exception as e:
                 print(f"[Certificates] ❌ Vision model {model_name} failed: {e}")
+                vision_errors.append(f"{model_name}: {str(e)}")
                 continue
     else:
         print("[Certificates] No page images rendered — skipping vision stage")
+        vision_errors.append("No page images rendered")
 
     # ── Stage 2: Text LLM fallback ───────────────────────────────────────────
     print("[Certificates] Falling back to text LLM extraction")
@@ -295,6 +298,8 @@ Return ONLY the JSON object. No markdown fences, no explanation."""
             print(f"[Certificates] Text LLM raw output ({model_name}):\n{raw[:400]}")
             result = _parse_llm_json(raw)
             result["_model_used"] = f"{model_name} (text-fallback)"
+            if vision_errors:
+                result["_vision_fallback_reasons"] = vision_errors
             print(f"[Certificates] ✅ Text LLM extraction OK with {model_name}")
             return result
         except Exception as e:
