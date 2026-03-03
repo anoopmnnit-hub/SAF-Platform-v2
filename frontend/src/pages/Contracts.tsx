@@ -243,97 +243,95 @@ export default function Contracts() {
 
       <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
 
-      <div className="form-card" style={{ display: formOpen || editingId ? "block" : "none" }}>
-        <div
-          className="form-heading"
-          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", cursor: "pointer", userSelect: "none" }}
-          onClick={() => { if (!editingId) setFormOpen(false); }}
-        >
-          <span>{editingId ? "Edit Contract" : "New Contract Setup"}</span>
-          {!editingId && (
-            <span style={{ fontSize: 18, transition: "transform 0.2s", display: "inline-block", transform: "rotate(180deg)" }}>▴</span>
-          )}
+      {formOpen && (
+        <div className="modal-overlay" onClick={() => { if (!editingId) { resetForm(); setFormOpen(false); } }}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 700, width: "100%", maxHeight: "90vh", display: "flex", flexDirection: "column" }}>
+            <div className="modal-header" style={{ flexShrink: 0 }}>
+              <h2 className="modal-title">{editingId ? "Edit Contract" : "New Contract Setup"}</h2>
+              <button className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => { resetForm(); setFormOpen(false); }}>✕ Close</button>
+            </div>
+            <div className="modal-body" style={{ overflowY: "auto", flex: 1, padding: "20px" }}>
+              <form onSubmit={handleSubmit} className="form-grid">
+                <div className="form-field">
+                  <label>Contract ID <span style={{ color: "#dc2626" }}>*</span>:</label>
+                  <input placeholder="e.g. CON-2024-001" value={form.ContractID}
+                    onChange={(e) => setForm((f: any) => ({ ...f, ContractID: e.target.value }))}
+                    disabled={Boolean(editingId)} />
+                </div>
+                <div className="form-field">
+                  <label>Supplier <span style={{ color: "#dc2626" }}>*</span>:</label>
+                  <input placeholder="e.g. Neste OYJ" value={form.Supplier}
+                    onChange={(e) => setForm((f: any) => ({ ...f, Supplier: e.target.value }))} />
+                </div>
+                <div className="form-field">
+                  <label>Total Volume <span style={{ color: "#dc2626" }}>*</span>:</label>
+                  <input placeholder="e.g. 1000.00" value={form.TotalVolume}
+                    onChange={(e) => setForm((f: any) => ({ ...f, TotalVolume: e.target.value }))} />
+                </div>
+                <div className="form-field">
+                  <label>Volume Unit <span style={{ color: "#dc2626" }}>*</span>:</label>
+                  <select value={form.VolumeUnit} style={{ color: form.VolumeUnit === "" ? "#9ca3af" : "inherit" }}
+                    onChange={(e) => setForm((f: any) => ({ ...f, VolumeUnit: e.target.value }))}>
+                    <option value="" disabled>Select value</option>
+                    <option value="MT">MT</option>
+                    <option value="L">L</option>
+                    <option value="MJ">MJ</option>
+                  </select>
+                </div>
+                <div className="form-field">
+                  <label>Feedstock <span style={{ color: "#dc2626" }}>*</span>:</label>
+                  <input placeholder="e.g. Used Cooking Oil" value={form.Feedstock}
+                    onChange={(e) => setForm((f: any) => ({ ...f, Feedstock: e.target.value }))} />
+                </div>
+                <div className="form-field">
+                  <label>Production Pathway <span style={{ color: "#dc2626" }}>*</span>:</label>
+                  <select value={form.ProductionPathway} style={{ color: form.ProductionPathway === "" ? "#9ca3af" : "inherit" }}
+                    onChange={(e) => setForm((f: any) => ({ ...f, ProductionPathway: e.target.value }))}>
+                    <option value="" disabled>Select value</option>
+                    <option value="HEFA">HEFA</option>
+                    <option value="FT">FT</option>
+                    <option value="ATJ">ATJ</option>
+                  </select>
+                </div>
+                <div className="form-field">
+                  <label>RED Category <span style={{ color: "#dc2626" }}>*</span>:</label>
+                  <select value={form.REDCategory} style={{ color: form.REDCategory === "" ? "#9ca3af" : "inherit" }}
+                    onChange={(e) => setForm((f: any) => ({ ...f, REDCategory: e.target.value }))}>
+                    <option value="" disabled>Select value</option>
+                    <option value="Annexure IX A">Annexure IX A</option>
+                    <option value="Annexure IX B">Annexure IX B</option>
+                  </select>
+                </div>
+                <div className="form-field" style={{ gridColumn: "1 / -1" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
+                    <div>
+                      <label style={{ display: "block", marginBottom: "6px", fontSize: "12px", fontWeight: "600", color: "#4b5563" }}>
+                        Start Date <span style={{ color: "#dc2626" }}>*</span>:
+                      </label>
+                      <SmartDateInput value={form.StartDate} onChange={(v) => setForm((f: any) => ({ ...f, StartDate: v }))} />
+                    </div>
+                    <div>
+                      <label style={{ display: "block", marginBottom: "6px", fontSize: "12px", fontWeight: "600", color: "#4b5563" }}>
+                        End Date <span style={{ color: "#dc2626" }}>*</span>:
+                      </label>
+                      <SmartDateInput value={form.EndDate} onChange={(v) => setForm((f: any) => ({ ...f, EndDate: v }))} />
+                    </div>
+                  </div>
+                </div>
+                <div className="form-actions" style={{ gridColumn: "1 / -1", marginTop: "12px" }}>
+                  <button className="btn btn-primary" type="submit" disabled={loading}>
+                    {editingId ? "Update Contract" : "Save Contract"}
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => { resetForm(); if (!editingId) setFormOpen(false); }}>
+                    Reset
+                  </button>
+                  {formError && <div className="form-error">{formError}</div>}
+                </div>
+              </form>
+            </div>
+          </div>
         </div>
-
-        {formOpen && (
-          <form onSubmit={handleSubmit} className="form-grid">
-            <div className="form-field">
-              <label>Contract ID <span style={{ color: "#dc2626" }}>*</span>:</label>
-              <input placeholder="e.g. CON-2024-001" value={form.ContractID}
-                onChange={(e) => setForm((f: any) => ({ ...f, ContractID: e.target.value }))}
-                disabled={Boolean(editingId)} />
-            </div>
-            <div className="form-field">
-              <label>Supplier <span style={{ color: "#dc2626" }}>*</span>:</label>
-              <input placeholder="e.g. Neste OYJ" value={form.Supplier}
-                onChange={(e) => setForm((f: any) => ({ ...f, Supplier: e.target.value }))} />
-            </div>
-            <div className="form-field">
-              <label>Total Volume <span style={{ color: "#dc2626" }}>*</span>:</label>
-              <input placeholder="e.g. 1000.00" value={form.TotalVolume}
-                onChange={(e) => setForm((f: any) => ({ ...f, TotalVolume: e.target.value }))} />
-            </div>
-            <div className="form-field">
-              <label>Volume Unit <span style={{ color: "#dc2626" }}>*</span>:</label>
-              <select value={form.VolumeUnit} style={{ color: form.VolumeUnit === "" ? "#9ca3af" : "inherit" }}
-                onChange={(e) => setForm((f: any) => ({ ...f, VolumeUnit: e.target.value }))}>
-                <option value="" disabled>Select value</option>
-                <option value="MT">MT</option>
-                <option value="L">L</option>
-                <option value="MJ">MJ</option>
-              </select>
-            </div>
-            <div className="form-field">
-              <label>Feedstock <span style={{ color: "#dc2626" }}>*</span>:</label>
-              <input placeholder="e.g. Used Cooking Oil" value={form.Feedstock}
-                onChange={(e) => setForm((f: any) => ({ ...f, Feedstock: e.target.value }))} />
-            </div>
-            <div className="form-field">
-              <label>Production Pathway <span style={{ color: "#dc2626" }}>*</span>:</label>
-              <select value={form.ProductionPathway} style={{ color: form.ProductionPathway === "" ? "#9ca3af" : "inherit" }}
-                onChange={(e) => setForm((f: any) => ({ ...f, ProductionPathway: e.target.value }))}>
-                <option value="" disabled>Select value</option>
-                <option value="HEFA">HEFA</option>
-                <option value="FT">FT</option>
-                <option value="ATJ">ATJ</option>
-              </select>
-            </div>
-            <div className="form-field">
-              <label>RED Category <span style={{ color: "#dc2626" }}>*</span>:</label>
-              <select value={form.REDCategory} style={{ color: form.REDCategory === "" ? "#9ca3af" : "inherit" }}
-                onChange={(e) => setForm((f: any) => ({ ...f, REDCategory: e.target.value }))}>
-                <option value="" disabled>Select value</option>
-                <option value="Annexure IX A">Annexure IX A</option>
-                <option value="Annexure IX B">Annexure IX B</option>
-              </select>
-            </div>
-            <div className="form-field">
-              <label>Start Date <span style={{ color: "#dc2626" }}>*</span>:</label>
-              <SmartDateInput value={form.StartDate}
-                onChange={(v) => setForm((f: any) => ({ ...f, StartDate: v }))} />
-            </div>
-            <div className="form-field">
-              <label>End Date <span style={{ color: "#dc2626" }}>*</span>:</label>
-              <SmartDateInput value={form.EndDate}
-                onChange={(v) => setForm((f: any) => ({ ...f, EndDate: v }))} />
-            </div>
-            <div className="form-actions">
-              <button className="btn btn-primary" type="submit" disabled={loading}>
-                {editingId ? "Update Contract" : "Save Contract"}
-              </button>
-              <button type="button" className="btn btn-secondary" onClick={() => { resetForm(); if (!editingId) setFormOpen(false); }}>
-                Reset
-              </button>
-              {editingId && (
-                <button type="button" className="btn btn-secondary" onClick={() => { resetForm(); setFormOpen(false); }}>
-                  Cancel
-                </button>
-              )}
-              {formError && <div className="form-error">{formError}</div>}
-            </div>
-          </form>
-        )}
-      </div>
+      )}
 
       {(historyTotal > 0 || uploadHistory.length > 0 || historyFilters.date_start || historyFilters.date_end || historyFilters.status || historyFilters.has_errors || historyFilters.has_skipped || historyFilters.has_successful) ? (
         <div className="table-card" style={{ marginBottom: 24 }}>

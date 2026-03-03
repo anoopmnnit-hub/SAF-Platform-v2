@@ -62,3 +62,5 @@ backend/c3_out.txt
 backend.log
 frontend.log
 backend/.env
+backend/pyrightconfig.json
+backend/.vscode/settings.json

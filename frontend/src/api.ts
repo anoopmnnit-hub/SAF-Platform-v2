@@ -163,11 +163,19 @@ export function createContract(payload: Contract) {
   });
 }
 
+export interface UploadResultItem {
+  row: number;
+  id: string;
+  extracted_data?: Record<string, any> | null;  // full LLM JSON for PDFs
+  reason?: string;                               // present on skipped items
+  error?: string;                                // present on error items
+}
+
 export interface UploadResult {
-  message: string;
-  successful: { row: number; id: string }[];
-  skipped: { row: number; id: string; reason: string }[];
-  errors: { row: number; id: string; error: string }[];
+  message?: string;
+  successful: UploadResultItem[];
+  skipped: UploadResultItem[];
+  errors: UploadResultItem[];
 }
 
 export interface AsyncUploadResponse {
@@ -250,6 +258,7 @@ export function deleteContract(id: string): Promise<void> {
 
 // Certificates
 export interface Certificate {
+  // Core (original 10 — always present / required for create)
   CertificateID: string;
   BatchNo: string;
   CertifiedVolume: number;
@@ -260,6 +269,74 @@ export interface Certificate {
   IssuingBody: string;
   IssueDate: string;
   FileLink?: string | null;
+
+  // Field 2 – Issuance
+  DateOfIssuance?: string | null;
+  // Field 3 – Contract
+  ContractNumber?: string | null;
+  // Fields 4-6 – Supplier
+  SupplierName?: string | null;
+  SupplierAddress?: string | null;
+  SupplierCertSystem?: string | null;
+  // Fields 7-9 – Recipient
+  CertNumber?: string | null;
+  RecipientName?: string | null;
+  RecipientAddress?: string | null;
+  // Fields 10-12 – Logistics
+  DispatchPointAddress?: string | null;
+  ReceivingPointAddress?: string | null;
+  DateOfDispatch?: string | null;
+  // Fields 13-18 – Product & origin
+  ProductType?: string | null;
+  RawMaterialType?: string | null;
+  AdditionalInformation?: string | null;
+  CountryOfRawMaterialOrigin?: string | null;
+  CountryOfBiofuelProduction?: string | null;
+  StartDateOfBiofuelUse?: string | null;
+  // Fields 19-22 – Quantity & energy
+  CertifiedQuantityMT?: number | null;
+  CertifiedQuantityM3?: number | null;
+  EnergyContentMJ?: number | null;
+  TotalGHGEmissions?: number | null;
+  // Fields 23-33 – Compliance checkboxes (Yes/No/"")
+  EUREDCompliant?: string | null;
+  ISCCCompliant?: string | null;
+  ChainOfCustody?: string | null;
+  ComplyWithArt29RED3?: string | null;
+  CultivatedAsIntermediateCrop?: string | null;
+  LowILUCRisk?: string | null;
+  MeetsDefinitionOfWaste?: string | null;
+  PermitNumberWaste?: string | null;
+  SupportForProduction?: string | null;
+  SupportScheme?: string | null;
+  DefaultRED3Applied?: string | null;
+  // Fields 34-42 – GHG components
+  Eec?: string | null;
+  El?: string | null;
+  Ep?: string | null;
+  Etd?: string | null;
+  Eu?: string | null;
+  Esca?: string | null;
+  Eccs?: string | null;
+  Eccr?: string | null;
+  EUnit?: string | null;
+  // Fields 43-44
+  ESCASavings?: string | null;
+  NUTS2Area?: string | null;
+  // Fields 45-46 – Allocation
+  AllocatedToHeat?: string | null;
+  AllocatedToElectricity?: string | null;
+  // Fields 47-51 – Sector flags
+  Transport?: string | null;
+  ElectricityProduction?: string | null;
+  ElectricityOutermost?: string | null;
+  HeatingAndCooling?: string | null;
+  CoalSubstitution?: string | null;
+  // Fields 52-55 – Certification flags
+  FSS?: string | null;
+  EUDR?: string | null;
+  NonGMOFood?: string | null;
+  NonGMOTechnical?: string | null;
 }
 
 export interface CertificateFilters {

@@ -246,94 +246,85 @@ export default function Deliveries() {
 
       <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
 
-      <div className="form-card" style={{ display: formOpen || editingId ? "block" : "none" }}>
-        <div
-          className="form-heading"
-          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", cursor: "pointer", userSelect: "none" }}
-          onClick={() => { if (!editingId) setFormOpen(false); }}
-        >
-          <span>{editingId ? "Edit Delivery" : "New Delivery"}</span>
-          {!editingId && (
-            <span style={{ fontSize: 18, transition: "transform 0.2s", display: "inline-block", transform: "rotate(180deg)" }}>▴</span>
-          )}
+      {formOpen && (
+        <div className="modal-overlay" onClick={() => { if (!editingId) { resetForm(); setFormOpen(false); } }}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 700, width: "100%", maxHeight: "90vh", display: "flex", flexDirection: "column" }}>
+            <div className="modal-header" style={{ flexShrink: 0 }}>
+              <h2 className="modal-title">{editingId ? "Edit Delivery" : "New Delivery"}</h2>
+              <button className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => { resetForm(); setFormOpen(false); }}>✕ Close</button>
+            </div>
+            <div className="modal-body" style={{ overflowY: "auto", flex: 1, padding: "20px" }}>
+              <form onSubmit={handleSubmit} className="form-grid">
+                <div className="form-field">
+                  <label>Delivery ID <span style={{ color: "#dc2626" }}>*</span>:</label>
+                  <input placeholder="e.g. DEL-2024-001" value={form.DeliveryID}
+                    onChange={(e) => setForm((f) => ({ ...f, DeliveryID: e.target.value }))}
+                    disabled={Boolean(editingId)} />
+                </div>
+                <div className="form-field">
+                  <label>Delivery Date <span style={{ color: "#dc2626" }}>*</span>:</label>
+                  <SmartDateInput value={form.DeliveryDate}
+                    onChange={(v) => setForm((f) => ({ ...f, DeliveryDate: v }))} />
+                </div>
+                <div className="form-field">
+                  <label>Supplier <span style={{ color: "#dc2626" }}>*</span>:</label>
+                  <input placeholder="e.g. Neste OYJ" value={form.Supplier}
+                    onChange={(e) => setForm((f) => ({ ...f, Supplier: e.target.value }))} />
+                </div>
+                <div className="form-field">
+                  <label>Batch No. <span style={{ color: "#dc2626" }}>*</span>:</label>
+                  <input placeholder="e.g. BATCH-001" value={form.BatchNo}
+                    onChange={(e) => setForm((f) => ({ ...f, BatchNo: e.target.value }))} />
+                </div>
+                <div className="form-field">
+                  <label>Volume <span style={{ color: "#dc2626" }}>*</span>:</label>
+                  <input placeholder="e.g. 500.00" value={form.Volume}
+                    onChange={(e) => setForm((f) => ({ ...f, Volume: e.target.value }))} />
+                </div>
+                <div className="form-field">
+                  <label>Unit <span style={{ color: "#dc2626" }}>*</span>:</label>
+                  <select value={form.Unit} style={{ color: form.Unit === "" ? "#9ca3af" : "inherit" }}
+                    onChange={(e) => setForm((f) => ({ ...f, Unit: e.target.value }))}>
+                    <option value="" disabled>Select value</option>
+                    <option value="MT">MT</option>
+                    <option value="L">L</option>
+                    <option value="MJ">MJ</option>
+                  </select>
+                </div>
+                <div className="form-field">
+                  <label>Location:</label>
+                  <input placeholder="e.g. Amsterdam Airport" value={form.Location}
+                    onChange={(e) => setForm((f) => ({ ...f, Location: e.target.value }))} />
+                </div>
+                <div className="form-field">
+                  <label>Feedstock Reported (Optional):</label>
+                  <input type="text" placeholder="e.g. Used Cooking Oil" value={form.FeedstockReported}
+                    onChange={(e) => setForm((f) => ({ ...f, FeedstockReported: e.target.value }))} />
+                </div>
+                <div className="form-field">
+                  <label>Pathway Reported (Optional):</label>
+                  <input type="text" placeholder="e.g. HEFA" value={form.PathwayReported}
+                    onChange={(e) => setForm((f) => ({ ...f, PathwayReported: e.target.value }))} />
+                </div>
+                <div className="form-field">
+                  <label>FileLink:</label>
+                  <input type="url" placeholder="Upload File" value={form.FileLink}
+                    onChange={(e) => setForm((f) => ({ ...f, FileLink: e.target.value }))} />
+                </div>
+                <div className="form-actions" style={{ gridColumn: "1 / -1", marginTop: "12px" }}>
+                  <button className="btn btn-primary" type="submit" disabled={loading}>
+                    {editingId ? "Update Delivery" : "Save Delivery"}
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => { resetForm(); if (!editingId) setFormOpen(false); }}>
+                    Reset
+                  </button>
+                  {formError && <div className="form-error">{formError}</div>}
+                </div>
+              </form>
+            </div>
+          </div>
         </div>
-
-        {formOpen && (
-          <form onSubmit={handleSubmit} className="form-grid">
-            <div className="form-field">
-              <label>Delivery ID <span style={{ color: "#dc2626" }}>*</span>:</label>
-              <input placeholder="e.g. DEL-2024-001" value={form.DeliveryID}
-                onChange={(e) => setForm((f) => ({ ...f, DeliveryID: e.target.value }))}
-                disabled={Boolean(editingId)} />
-            </div>
-            <div className="form-field">
-              <label>Delivery Date <span style={{ color: "#dc2626" }}>*</span>:</label>
-              <SmartDateInput value={form.DeliveryDate}
-                onChange={(v) => setForm((f) => ({ ...f, DeliveryDate: v }))} />
-            </div>
-            <div className="form-field">
-              <label>Supplier <span style={{ color: "#dc2626" }}>*</span>:</label>
-              <input placeholder="e.g. Neste OYJ" value={form.Supplier}
-                onChange={(e) => setForm((f) => ({ ...f, Supplier: e.target.value }))} />
-            </div>
-            <div className="form-field">
-              <label>Batch No. <span style={{ color: "#dc2626" }}>*</span>:</label>
-              <input placeholder="e.g. BATCH-001" value={form.BatchNo}
-                onChange={(e) => setForm((f) => ({ ...f, BatchNo: e.target.value }))} />
-            </div>
-            <div className="form-field">
-              <label>Volume <span style={{ color: "#dc2626" }}>*</span>:</label>
-              <input placeholder="e.g. 500.00" value={form.Volume}
-                onChange={(e) => setForm((f) => ({ ...f, Volume: e.target.value }))} />
-            </div>
-            <div className="form-field">
-              <label>Unit <span style={{ color: "#dc2626" }}>*</span>:</label>
-              <select value={form.Unit} style={{ color: form.Unit === "" ? "#9ca3af" : "inherit" }}
-                onChange={(e) => setForm((f) => ({ ...f, Unit: e.target.value }))}>
-                <option value="" disabled>Select value</option>
-                <option value="MT">MT</option>
-                <option value="L">L</option>
-                <option value="MJ">MJ</option>
-              </select>
-            </div>
-            <div className="form-field">
-              <label>Location:</label>
-              <input placeholder="e.g. Amsterdam Airport" value={form.Location}
-                onChange={(e) => setForm((f) => ({ ...f, Location: e.target.value }))} />
-            </div>
-            <div className="form-field">
-              <label>Feedstock Reported (Optional):</label>
-              <input type="text" placeholder="e.g. Used Cooking Oil" value={form.FeedstockReported}
-                onChange={(e) => setForm((f) => ({ ...f, FeedstockReported: e.target.value }))} />
-            </div>
-            <div className="form-field">
-              <label>Pathway Reported (Optional):</label>
-              <input type="text" placeholder="e.g. HEFA" value={form.PathwayReported}
-                onChange={(e) => setForm((f) => ({ ...f, PathwayReported: e.target.value }))} />
-            </div>
-            <div className="form-field">
-              <label>FileLink:</label>
-              <input type="url" placeholder="Upload File" value={form.FileLink}
-                onChange={(e) => setForm((f) => ({ ...f, FileLink: e.target.value }))} />
-            </div>
-            <div className="form-actions">
-              <button className="btn btn-primary" type="submit" disabled={loading}>
-                {editingId ? "Update Delivery" : "Save Delivery"}
-              </button>
-              <button type="button" className="btn btn-secondary" onClick={() => { resetForm(); if (!editingId) setFormOpen(false); }}>
-                Reset
-              </button>
-              {editingId && (
-                <button type="button" className="btn btn-secondary"
-                  onClick={() => { resetForm(); setFormOpen(false); }}>
-                  Cancel
-                </button>
-              )}
-              {formError && <div className="form-error">{formError}</div>}
-            </div>
-          </form>
-        )}
-      </div>
+      )}
 
       {(historyTotal > 0 || uploadHistory.length > 0 || historyFilters.date_start || historyFilters.date_end || historyFilters.status || historyFilters.has_errors || historyFilters.has_skipped || historyFilters.has_successful) ? (
         <div className="table-card" style={{ marginBottom: 24 }}>
