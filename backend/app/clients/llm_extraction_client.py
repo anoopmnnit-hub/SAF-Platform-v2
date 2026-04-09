@@ -21,12 +21,18 @@ import base64
 import io
 import logging
 import os
+import time
 from typing import Optional
 
 import pdfplumber
 
 from app.core.config import Settings
 from app.utils.json_parser import parse_llm_json
+
+# Retry configuration for transient 503 / UNAVAILABLE errors
+_GEMINI_RETRY_ATTEMPTS = 3
+_GEMINI_RETRY_DELAYS = [5, 15, 30]  # seconds between each attempt
+_FALLBACK_MODEL = "gemini-2.5-flash-lite"  # lighter model used if primary keeps 503-ing
 
 logger = logging.getLogger(__name__)
 
@@ -63,33 +69,52 @@ CRITICAL RULES
    - If "Yes" is ticked → return "Yes". If "No" is ticked → return "No". If neither → return "".
 9) Percent formatting: Return comma-decimal percentages as printed, e.g., 74,5 (not 74.5, no %).
 10) Output integrity checks: Validate each field before returning (see rules 7-9).
+11) Derived country fields — IMPORTANT — normalise to official ISO country name:
+   - "Supplier Country": Extract the country from the Supplier Address. Return ONLY the official country name.
+     Normalisation rules: "Great Britain" → "United Kingdom", "Holland" → "Netherlands", "USA" → "United States", etc.
+   - "Recipient Country": Same logic from the Recipient Address.
+   - NEVER return "Great Britain" — always use "United Kingdom" for any UK territory.
+   - NEVER return "Holland" — always use "Netherlands".
+   - NEVER return "United States of America" — always use "United States".
 
-OUTPUT SCHEMA (column order)
-Return results as a single JSON object with the following 55 keys:
-1. PoS Number  2. Date of Issuance  3. Contract Number
-4. Supplier Name  5. Supplier Address  6. Supplier Certification System
-7. Certificate Number  8. Recipient Name  9. Recipient Address
-10. Dispatch Point Address  11. Receiving Point Address  12. Date of Dispatch
-13. Product Type  14. Raw Material Type  15. Additional Information
-16. Country of Raw Material Origin  17. Country of Biofuel Production
-18. Start date of biofuel use
-19. Certified Quantity (mt)  20. Certified Quantity (m3)  21. Energy Content (MJ)
-22. Total GHG Emissions (gCO2eq/MJ)
-23. EU RED Compliant  24. ISCC Compliant  25. Chain of Custody
-26. Comply with Art 29/RED3  27. Cultivated as intermediate Crop
-28. Low ILUC Risk  29. Meets definition of waste  30. Permit number waste
-31. Support for production  32. Support Scheme  33. Default RED 3 applied
-34. Eec  35. El  36. Ep  37. Etd  38. Eu  39. Esca  40. Eccs  41. Eccr  42. E Unit
-43. ESCA Savings  44. NUTS2 Area
-45. Allocated to heat (gCO2eq/MJ heat)  46. Allocated to electricity (gCO2eq/MJ electricity)
-47. Transport  48. Electricity Production  49. Electricity Outermost
-50. Heating and Cooling  51. Coal Substitution
-52. FSS  53. EUDR  54. Non-GMO Food  55. Non-GMO Technical
+13) Certification System Inference (MANDATORY):
+   - The "Supplier Certification System" is critical for compliance.
+   - If the text "ISCC PLUS" or "ISCC+" appears ANYWHERE in the document (header, footer, logos, or body text), you MUST return "ISCC PLUS" for this field. This takes precedence over any other certification system found.
+   - Other common systems: "ISCC EU", "REDcert-EU", "SURE", "KBS", "Better Biomass".
+   - If no system is explicitly labeled, infer it from the document context/logos.
+   - If still unknown, return "".
+
+12) Others (catchall):
+   - Review the entire document for any value, label, or data point that does NOT clearly map to one of the 55 listed fields.
+   - If you find any such information (e.g., additional certification codes, energy labels, references, custom fields), capture them as "field: value" pairs separated by commas in the "Others" field.
+   - If nothing is missing, return an empty string for "Others".
+
+OUTPUT SCHEMA (keys ONLY)
+Return results as a single JSON object with these EXACT keys (no numbers):
+- PoS Number, Date of Issuance, Contract Number, Supplier Name, Supplier Address, Supplier Country, Supplier Certification System
+- Certificate Number, Recipient Name, Recipient Address, Recipient Country, Dispatch Point Address, Receiving Point Address, Date of Dispatch
+- Product Type, Raw Material Type, Additional Information, Country of Raw Material Origin, Country of Biofuel Production, Start date of biofuel use
+- Certified Quantity (mt), Certified Quantity (m3), Energy Content (MJ), Total GHG Emissions (gCO2eq/MJ), EU RED Compliant, ISCC Compliant
+- Chain of Custody, Comply with Art 29/RED3, Cultivated as intermediate Crop, Low ILUC Risk, Meets definition of waste, Permit number waste
+- Support for production, Support Scheme, Default RED 3 applied, Eec, El, Ep, Etd, Eu, Esca, Eccs, Eccr, E Unit, ESCA Savings, NUTS2 Area
+- Allocated to heat (gCO2eq/MJ heat), Allocated to electricity (gCO2eq/MJ electricity), Transport, Electricity Production, Electricity Outermost
+- Heating and Cooling, Coal Substitution, FSS, EUDR, Non-GMO Food, Non-GMO Technical, Others
 
 RETURN FORMAT
 IMPORTANT: Output ONLY a single raw JSON object — no prose, no explanation, no markdown
 fences (no ```json, no ```). The very first character of your response must be { and the
-very last character must be }. Return all 55 keys even if the value is empty string."""
+very last character must be }. Return all 58 keys even if the value is empty string."""
+
+SYSTEM_SCAN_PROMPT = """\
+ROLE: Expert Certification Auditor.
+TASK: Identify the "Supplier Certification System" from the attached document.
+COMMON SYSTEMS: ISCC EU, ISCC PLUS, REDcert-EU, SURE, KBS, Better Biomass.
+RULES:
+1. Scan all pages, headers, footers, and logos.
+2. EXCEPTIONALLY CRITICAL: If "ISCC PLUS" or "ISCC+" is found, you MUST return "ISCC PLUS" regardless of any other fields.
+3. Return ONLY a JSON object: {"Supplier Certification System": "ISCC PLUS"}.
+4. If unknown, return {"Supplier Certification System": ""}.
+"""
 
 
 class LLMExtractionClient:
@@ -143,6 +168,23 @@ class LLMExtractionClient:
         provider = self._settings.LLM_PROVIDER.lower()
         logger.info("[LLMClient] Provider: %s | File: %s", provider, file_path)
 
+        # ── Stage 1: Quick Scan (Certification System) ────────────────────────
+        system_result = {}
+        try:
+            if provider == "gemini":
+                system_result = self._quick_scan_gemini(file_path)
+            else:
+                system_result = self._quick_scan_ollama(file_path)
+            
+            scanned_system = system_result.get("Supplier Certification System")
+            if scanned_system:
+                logger.info("[LLMClient] Quick Scan found system: %s", scanned_system)
+            else:
+                logger.info("[LLMClient] Quick Scan found no system.")
+        except Exception as scan_err:
+            logger.warning("[LLMClient] Quick Scan failed: %s", scan_err)
+
+        # ── Stage 2: Full Extraction ──────────────────────────────────────────
         if provider == "gemini":
             result = self._extract_via_gemini(file_path)
             result["_extraction_method"] = "gemini_api"
@@ -153,11 +195,89 @@ class LLMExtractionClient:
             result["_extraction_method"] = (
                 "ollama_vision" if is_vision else "ollama_text"
             )
+
+        # ── Stage 3: Merge Quick Scan Result if Full Extraction missed it ─────
+        scanned_system = system_result.get("Supplier Certification System")
+        if scanned_system and not result.get("Supplier Certification System"):
+            logger.info("[LLMClient] Merging Quick Scan system into full result.")
+            result["Supplier Certification System"] = scanned_system
+
+        # ── Stage 4: Always provide raw text for backend failsafe ─────────────
+        if "_raw_text" not in result:
+            result["_raw_text"] = self._extract_pdf_text(file_path, max_pages=6)
+
         return result
 
     # ------------------------------------------------------------------
     # Private: Gemini
     # ------------------------------------------------------------------
+
+    def _quick_scan_gemini(self, file_path: str) -> dict:
+        """Single-field scan for Certification System via Gemini (PDF -> Vision Fallback)."""
+        try:
+            from google import genai
+            from google.genai import types
+            api_key = self._settings.GEMINI_API_KEY
+            if not api_key:
+                return {}
+            
+            client = genai.Client(api_key=api_key)
+            
+            # 1. Try native PDF scan with retry on 503
+            last_err = None
+            for attempt in range(_GEMINI_RETRY_ATTEMPTS):
+                model_to_use = self._settings.GEMINI_MODEL if attempt < 2 else _FALLBACK_MODEL
+                try:
+                    uploaded = client.files.upload(file=file_path)
+                    try:
+                        response = client.models.generate_content(
+                            model=model_to_use,
+                            contents=[uploaded, SYSTEM_SCAN_PROMPT]
+                        )
+                        result = parse_llm_json(response.text.strip())
+                        if result.get("Supplier Certification System"):
+                            return result
+                        break  # Got a valid response, no need to retry
+                    finally:
+                        client.files.delete(name=uploaded.name)
+                except Exception as err:
+                    last_err = err
+                    err_str = str(err)
+                    if "503" in err_str or "UNAVAILABLE" in err_str:
+                        delay = _GEMINI_RETRY_DELAYS[attempt]
+                        logger.warning(
+                            "[LLMClient] Quick scan 503 on attempt %d/%d with model %s — retrying in %ds…",
+                            attempt + 1, _GEMINI_RETRY_ATTEMPTS, model_to_use, delay
+                        )
+                        time.sleep(delay)
+                    else:
+                        raise  # Non-503 error, don't retry
+
+            if last_err and ("503" in str(last_err) or "UNAVAILABLE" in str(last_err)):
+                logger.warning("[LLMClient] Quick scan Gemini exhausted retries: %s", last_err)
+                return {}
+
+            # 2. Try vision fallback (Gemini handles images well)
+            logger.info("[LLMClient] Gemini native scan failed for system — trying vision fallback.")
+            images = self._render_pdf_pages(file_path)
+            if images:
+                # Convert PIL images to binary for the SDK
+                genai_images = []
+                for img in images:
+                    buf = io.BytesIO()
+                    img.save(buf, format="PNG")
+                    genai_images.append(types.Part.from_bytes(data=buf.getvalue(), mime_type="image/png"))
+
+                response = client.models.generate_content(
+                    model=self._settings.GEMINI_MODEL,
+                    contents=[SYSTEM_SCAN_PROMPT, *genai_images]
+                )
+                return parse_llm_json(response.text.strip())
+
+        except Exception as err:
+            logger.warning("[LLMClient] Quick scan Gemini failed: %s", err)
+            return {}
+        return {}
 
     def _extract_via_gemini(self, file_path: str) -> dict:
         """Upload the PDF to Gemini Files API and run extraction."""
@@ -171,34 +291,93 @@ class LLMExtractionClient:
         client = genai.Client(api_key=api_key)
         logger.info("[LLMClient] Uploading %s to Gemini…", file_path)
 
-        uploaded = client.files.upload(
-            file=file_path,
-            config={"display_name": os.path.basename(file_path)},
+        prompt_header = (
+            "CRITICAL: If the document contains 'ISCC PLUS' or 'ISCC+', "
+            "the 'Supplier Certification System' field MUST be 'ISCC PLUS'.\n\n"
         )
-        try:
-            logger.info("[LLMClient] Generating with %s…", self._settings.GEMINI_MODEL)
-            response = client.models.generate_content(
-                model=self._settings.GEMINI_MODEL,
-                contents=[uploaded, EXTRACTION_PROMPT],
-                config=types.GenerateContentConfig(temperature=0.0),
-            )
-            raw = response.text.strip()
-            logger.debug("[LLMClient] Gemini raw output (first 400):\n%s", raw[:400])
-            result = parse_llm_json(raw)
-            result["_model_used"] = self._settings.GEMINI_MODEL
-        finally:
-            try:
-                client.files.delete(name=uploaded.name)
-            except Exception as cleanup_err:  # noqa: BLE001
-                logger.warning(
-                    "[LLMClient] Could not delete Gemini file: %s", cleanup_err
-                )
 
-        return result
+        last_err = None
+        for attempt in range(_GEMINI_RETRY_ATTEMPTS):
+            model_to_use = self._settings.GEMINI_MODEL if attempt < 2 else _FALLBACK_MODEL
+            logger.info(
+                "[LLMClient] Extraction attempt %d/%d with model %s…",
+                attempt + 1, _GEMINI_RETRY_ATTEMPTS, model_to_use
+            )
+            uploaded = client.files.upload(
+                file=file_path,
+                config={"display_name": os.path.basename(file_path)},
+            )
+            try:
+                response = client.models.generate_content(
+                    model=model_to_use,
+                    contents=[uploaded, prompt_header + EXTRACTION_PROMPT],
+                    config=types.GenerateContentConfig(temperature=0.0),
+                )
+                raw = response.text.strip()
+                logger.debug("[LLMClient] Gemini raw output (first 400):\n%s", raw[:400])
+                result = parse_llm_json(raw)
+                result["_model_used"] = model_to_use
+                result["_raw_text"] = self._extract_pdf_text(file_path, max_pages=6)
+                return result  # Success — exit retry loop
+            except Exception as err:
+                last_err = err
+                err_str = str(err)
+                try:
+                    client.files.delete(name=uploaded.name)
+                except Exception:  # noqa: BLE001
+                    pass
+                if "503" in err_str or "UNAVAILABLE" in err_str:
+                    delay = _GEMINI_RETRY_DELAYS[attempt]
+                    logger.warning(
+                        "[LLMClient] Extraction 503 on attempt %d/%d with %s — retrying in %ds…",
+                        attempt + 1, _GEMINI_RETRY_ATTEMPTS, model_to_use, delay
+                    )
+                    if attempt < _GEMINI_RETRY_ATTEMPTS - 1:
+                        time.sleep(delay)
+                else:
+                    raise  # Non-503, propagate immediately
+            else:
+                try:
+                    client.files.delete(name=uploaded.name)
+                except Exception as cleanup_err:  # noqa: BLE001
+                    logger.warning("[LLMClient] Could not delete Gemini file: %s", cleanup_err)
+
+        # All retries exhausted
+        raise RuntimeError(f"Gemini extraction failed after {_GEMINI_RETRY_ATTEMPTS} attempts: {last_err}")
 
     # ------------------------------------------------------------------
     # Private: Ollama — vision-first cascade with text LLM fallback
     # ------------------------------------------------------------------
+
+    def _quick_scan_ollama(self, file_path: str) -> dict:
+        """Single-field scan for Certification System via Ollama (Vision -> Text)."""
+        import ollama
+        images = self._render_pdf_pages(file_path)
+        if images:
+            b64_list = self._images_to_b64(images)
+            for model_name in self._settings.OLLAMA_VISION_MODELS:
+                try:
+                    resp = ollama.chat(
+                        model=model_name,
+                        messages=[{"role": "user", "content": SYSTEM_SCAN_PROMPT, "images": b64_list}]
+                    )
+                    return parse_llm_json(resp["message"]["content"].strip())
+                except Exception:
+                    continue
+        
+        # Text fallback for quick scan
+        try:
+            text = self._extract_pdf_text(file_path)[:12000]
+            for model_name in self._settings.OLLAMA_TEXT_MODELS:
+                resp = ollama.chat(
+                    model=model_name,
+                    messages=[{"role": "user", "content": f"{SYSTEM_SCAN_PROMPT}\nTEXT:\n{text}"}]
+                )
+                return parse_llm_json(resp["message"]["content"].strip())
+        except Exception:
+            pass
+        
+        return {}
 
     def _extract_via_ollama(self, file_path: str) -> dict:
         """
@@ -240,7 +419,7 @@ class LLMExtractionClient:
         try:
             from pdf2image import convert_from_path  # type: ignore
 
-            images = convert_from_path(file_path, dpi=200, first_page=1, last_page=2)
+            images = convert_from_path(file_path, dpi=200, first_page=1, last_page=4)
             logger.info("[LLMClient] pdf2image rendered %d page(s).", len(images))
             return images
         except Exception as err:  # noqa: BLE001
@@ -249,7 +428,7 @@ class LLMExtractionClient:
         # pdfplumber fallback renderer
         images = []
         with pdfplumber.open(file_path) as pdf:
-            for page in pdf.pages[:2]:
+            for page in pdf.pages[:4]:
                 images.append(page.to_image(resolution=200).original)
         return images
 
@@ -318,7 +497,7 @@ class LLMExtractionClient:
             f"{EXTRACTION_PROMPT}\n\n"
             "Here is the text extracted from the certificate document:\n"
             "---\n"
-            f"{pdf_text[:4000]}\n"
+            f"{pdf_text[:12000]}\n"
             "---\n"
             "IMPORTANT: Output ONLY raw JSON. First char must be {, last char must be }."
             " No markdown, no explanation."
@@ -338,6 +517,7 @@ class LLMExtractionClient:
                 )
                 result = parse_llm_json(raw)
                 result["_model_used"] = f"{model_name} (text-fallback)"
+                result["_raw_text"] = pdf_text
                 if vision_errors:
                     result["_vision_fallback_reasons"] = vision_errors
                 logger.info("[LLMClient] ✅ Text LLM extraction OK with %s", model_name)
@@ -349,7 +529,7 @@ class LLMExtractionClient:
 
         return None
 
-    def _extract_pdf_text(self, file_path: str, max_pages: int = 3) -> str:
+    def _extract_pdf_text(self, file_path: str, max_pages: int = 6) -> str:
         """Extract plain text from a PDF via pdfplumber."""
         text = ""
         with pdfplumber.open(file_path) as pdf:

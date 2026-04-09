@@ -19,8 +19,11 @@ export default function SmartDateInput({ value, onChange, disabled }: Props) {
     const inputRef = useRef<HTMLInputElement>(null);
 
     return (
-        <div style={{ position: "relative", display: "block", width: "100%" }}>
-            {/* Native date input (invisible but clickable) */}
+        <div
+            style={{ position: "relative", display: "block", width: "100%" }}
+            onClick={() => inputRef.current?.showPicker?.()}
+        >
+            {/* Native date input (invisible but functional) */}
             <input
                 ref={inputRef}
                 type="date"
@@ -29,11 +32,13 @@ export default function SmartDateInput({ value, onChange, disabled }: Props) {
                 onChange={(e) => onChange(e.target.value)}
                 style={{
                     position: "absolute",
-                    inset: 0,
-                    opacity: 0,
+                    top: 0,
+                    left: 0,
                     width: "100%",
                     height: "100%",
+                    opacity: 0,
                     cursor: disabled ? "not-allowed" : "pointer",
+                    zIndex: 1,
                 }}
             />
 
@@ -44,10 +49,14 @@ export default function SmartDateInput({ value, onChange, disabled }: Props) {
                 placeholder="dd-mm-yyyy"
                 disabled={disabled}
                 readOnly
-                onClick={() => inputRef.current?.showPicker?.()}
                 style={{
                     width: "100%",
                     cursor: disabled ? "not-allowed" : "pointer",
+                    background: "white",
+                    padding: "8px 12px",
+                    borderRadius: "4px",
+                    border: "1px solid #d1d5db",
+                    fontSize: "14px",
                 }}
             />
         </div>

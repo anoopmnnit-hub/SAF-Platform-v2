@@ -40,12 +40,14 @@ class CertificateBase(BaseModel):
     # ── Fields 4-6: Supplier ────────────────────────────────────────────────
     SupplierName: Optional[str] = None
     SupplierAddress: Optional[str] = None
+    SupplierCountry: Optional[str] = None
     SupplierCertSystem: Optional[str] = None
 
     # ── Fields 7-9: Recipient ───────────────────────────────────────────────
     CertNumber: Optional[str] = None
     RecipientName: Optional[str] = None
     RecipientAddress: Optional[str] = None
+    RecipientCountry: Optional[str] = None
 
     # ── Fields 10-12: Logistics ─────────────────────────────────────────────
     DispatchPointAddress: Optional[str] = None
@@ -63,6 +65,8 @@ class CertificateBase(BaseModel):
     # ── Fields 19-22: Quantity & energy ─────────────────────────────────────
     CertifiedQuantityMT: Optional[Decimal] = None
     CertifiedQuantityM3: Optional[Decimal] = None
+    QuantitySource: Optional[str] = None        # 'mt' | 'm3' — which unit was in the PDF
+    ConversionFactor: Optional[Decimal] = None  # e.g. 1.25 m3/mt
     EnergyContentMJ: Optional[Decimal] = None
     TotalGHGEmissions: Optional[Decimal] = None
 
@@ -110,6 +114,9 @@ class CertificateBase(BaseModel):
     EUDR: Optional[str] = None
     NonGMOFood: Optional[str] = None
     NonGMOTechnical: Optional[str] = None
+
+    # ── Extended fields 56-58: Auto-derived / catchall ───────────────────────
+    Others: Optional[str] = None  # any other relevant values GPT identified
 
 
 class CertificateCreate(CertificateBase):

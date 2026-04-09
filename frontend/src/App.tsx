@@ -1,17 +1,51 @@
-import { Routes, Route, NavLink } from "react-router-dom";
-import GlobalCommandCenter from "./pages/GlobalCommandCenter";
-import ReconciliationView from "./pages/ReconciliationView";
-import AuditExport from "./pages/AuditExport";
-import Contracts from "./pages/Contracts";
-import Deliveries from "./pages/Deliveries";
+import { Routes, Route, NavLink, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import Dashboard from "./pages/Dashboard";
+import Export from "./pages/Export";
+import Suppliers from "./pages/Suppliers";
 import Certificates from "./pages/Certificates";
+import Login from "./pages/Login";
+import ProtectedRoute from "./components/ProtectedRoute";
 
-function App() {
+interface UserInfo {
+  id: number;
+  email: string;
+  full_name: string;
+  organisation?: string;
+  role: string;
+}
+
+function AppShell() {
+  const navigate = useNavigate();
+  const [user, setUser] = useState<UserInfo | null>(null);
+
+  useEffect(() => {
+    const stored = localStorage.getItem("user");
+    if (stored) {
+      try {
+        setUser(JSON.parse(stored));
+      } catch {
+        setUser(null);
+      }
+    }
+  }, []);
+
+  function handleLogout() {
+    localStorage.removeItem("access_token");
+    localStorage.removeItem("user");
+    navigate("/login", { replace: true });
+  }
+
+  // Initials from full_name
+  const initials = user?.full_name
+    ? user.full_name.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2)
+    : "??";
+
   return (
     <div className="app">
       <aside className="sidebar">
         <div className="logo">
-          <div className="logo-icon">✈️</div>
+          <div className="logo-icon">SAF</div>
           <div>
             <div className="logo-text">SAF Platform</div>
             <div className="logo-sub">FuelEU Aviation</div>
@@ -28,49 +62,27 @@ function App() {
                 "nav-item" + (isActive ? " active" : "")
               }
             >
-              <span className="nav-icon">🌍</span>
-              Global Command Center
+              Dashboard
             </NavLink>
             <NavLink
-              to="/reconcile"
+              to="/export"
               className={({ isActive }) =>
                 "nav-item" + (isActive ? " active" : "")
               }
             >
-              <span className="nav-icon">🔗</span>
-              Reconciliation View
-            </NavLink>
-            <NavLink
-              to="/audit"
-              className={({ isActive }) =>
-                "nav-item" + (isActive ? " active" : "")
-              }
-            >
-              <span className="nav-icon">📊</span>
-              Audit Export
+              Export
             </NavLink>
           </div>
 
           <div className="nav-section">
             <div className="nav-label">Data Management</div>
             <NavLink
-              to="/contracts"
+              to="/suppliers"
               className={({ isActive }) =>
                 "nav-item" + (isActive ? " active" : "")
               }
             >
-              <span className="nav-icon">📄</span>
-              Contracts
-            </NavLink>
-            <NavLink
-              to="/deliveries"
-              className={({ isActive }) =>
-                "nav-item" + (isActive ? " active" : "")
-              }
-            >
-              <span className="nav-icon">🚚</span>
-              Deliveries
-              <span className="badge">3</span>
+              Suppliers
             </NavLink>
             <NavLink
               to="/certificates"
@@ -78,43 +90,47 @@ function App() {
                 "nav-item" + (isActive ? " active" : "")
               }
             >
-              <span className="nav-icon">🎫</span>
               Certificates
             </NavLink>
           </div>
         </nav>
 
         <div className="user-section">
-          <div className="user-avatar">LH</div>
+          <div className="user-avatar">{initials}</div>
           <div className="user-info">
-            <div className="user-name">Lufthansa Hub</div>
-            <div className="user-role">Operations Manager</div>
-            <div className="user-org">Frankfurt Airport (FRA)</div>
+            <div className="user-name">{user?.full_name ?? "—"}</div>
+            <div className="user-role" style={{ textTransform: "capitalize" }}>{user?.role ?? ""}</div>
+            <div className="user-org">{user?.organisation ?? user?.email ?? ""}</div>
           </div>
+          <button
+            onClick={handleLogout}
+            title="Sign out"
+            style={{
+              marginLeft: "auto",
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              color: "#64748b",
+              fontSize: "1rem",
+              padding: "0.25rem",
+            }}
+          >
+            ⏻
+          </button>
         </div>
       </aside>
 
       <div className="main">
-        <header className="topbar">
-          <h1>SAF Compliance Cockpit</h1>
-          <div className="topbar-actions">
-            <button className="btn btn-secondary">
-              <span>📅</span> Q1 2026
-            </button>
-            <button className="btn btn-primary">
-              <span>📤</span> Upload Data
-            </button>
-          </div>
+        <header className="topbar" style={{ minHeight: "40px" }}>
+          {/* Topbar cleared as requested, dynamic controls moved to pages */}
         </header>
 
         <main className="content">
           <Routes>
-            <Route path="/" element={<GlobalCommandCenter />} />
-            <Route path="/reconcile" element={<ReconciliationView />} />
-            <Route path="/audit" element={<AuditExport />} />
-            <Route path="/contracts" element={<Contracts />} />
-            <Route path="/deliveries" element={<Deliveries />} />
-            <Route path="/certificates" element={<Certificates />} />
+            <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+            <Route path="/export" element={<ProtectedRoute><Export /></ProtectedRoute>} />
+            <Route path="/suppliers" element={<ProtectedRoute><Suppliers /></ProtectedRoute>} />
+            <Route path="/certificates" element={<ProtectedRoute><Certificates /></ProtectedRoute>} />
           </Routes>
         </main>
       </div>
@@ -122,5 +138,13 @@ function App() {
   );
 }
 
-export default App;
+function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route path="/*" element={<AppShell />} />
+    </Routes>
+  );
+}
 
+export default App;

@@ -13,12 +13,14 @@ from typing import Optional
 import pandas as pd
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.db import models
 from app.db.session import SessionLocal
 from app.repositories.delivery_repository import DeliveryRepository
 from app.repositories.upload_log_repository import UploadLogRepository
 from app.schemas import DeliveryCreate
 from app.utils.file_utils import read_spreadsheet
+from app.utils.s3 import S3Client, build_s3_key
 
 logger = logging.getLogger(__name__)
 
@@ -91,9 +93,16 @@ class DeliveryService:
     def process_upload(self, log_id: int, file_path: str) -> None:
         """
         Background task: parse a CSV/Excel file and import deliveries.
+
+        If S3_ENABLED=true, the source spreadsheet is also uploaded to S3 for
+        audit trail before processing. The local file is retained (it is small
+        and may be needed for preview/download endpoints).
+
         Opens its own DB session independent of the request context.
         """
         db = SessionLocal()
+        settings = get_settings()
+        s3 = S3Client()
         try:
             repo = DeliveryRepository(db)
             log_repo = UploadLogRepository(db)
@@ -103,6 +112,18 @@ class DeliveryService:
                 return
 
             log_repo.mark_processing(log)
+
+            # ── S3 Upload (audit copy) ──────────────────────────────────────
+            if settings.S3_ENABLED and s3.enabled:
+                s3_key = build_s3_key("deliveries", file_path)
+                s3_url = s3.upload_file(
+                    file_path, s3_key,
+                    content_type="application/octet-stream"
+                )
+                if s3_url and log:
+                    # Update the log's file_path to S3 URL for download links
+                    log.file_path = s3_url
+                    db.commit()
 
             df = read_spreadsheet(file_path)
             successful, skipped, errors = self._import_rows(df, repo)

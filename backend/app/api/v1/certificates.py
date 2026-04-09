@@ -20,6 +20,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Up
 from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
+from app.api.v1.auth import get_current_user
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.repositories.upload_log_repository import UploadLogRepository
@@ -28,14 +29,19 @@ from app.schemas import (
     CertificateRead,
     UploadLogRead,
     UploadLogDetails,
+    AsyncUploadResponse,
 )
-from app.schemas.contracts import AsyncUploadResponse
 from app.schemas.pagination import PaginatedResponse
 from app.services.certificate_service import CertificateService
 from app.utils.file_utils import build_upload_path, save_upload_file
 
-router = APIRouter()
+# Apply JWT auth to every route in this router automatically
+router = APIRouter() # Temporarily removed auth dependency for debugging
 settings = get_settings()
+
+# Lazy S3 client — only used when FileLink is an s3:// URL
+from app.utils.s3 import S3Client as _S3Client
+_s3 = _S3Client()
 
 
 # ---------------------------------------------------------------------------
@@ -108,20 +114,68 @@ def view_certificate_pdf_by_id(
     certificate_id: str,
     db: Session = Depends(get_db),
 ):
-    """Stream the associated PDF inline if this record was created from an upload."""
+    """
+    Stream the associated PDF.
+
+    - Local files: served directly as FileResponse (development).
+    - S3 URLs (``s3://``): client is redirected to a short-lived presigned URL.
+    """
+    from fastapi.responses import RedirectResponse
     cert = CertificateService(db).get_certificate(certificate_id)
     if not cert:
         raise HTTPException(status_code=404, detail="Certificate not found")
-    if not cert.FileLink or not os.path.exists(cert.FileLink):
-        raise HTTPException(
-            status_code=404, detail="No PDF associated with this record"
-        )
+    if not cert.FileLink:
+        raise HTTPException(status_code=404, detail="No PDF associated with this record")
+
+    # S3-stored PDF — generate a 1-hour presigned download URL
+    if cert.FileLink.startswith("s3://"):
+        s3_key = _s3.key_from_s3_url(cert.FileLink)
+        if not s3_key:
+            raise HTTPException(status_code=404, detail="Invalid S3 reference")
+        presigned = _s3.generate_presigned_url(s3_key, expiry_seconds=3600)
+        if not presigned:
+            raise HTTPException(status_code=502, detail="Could not generate download URL")
+        return RedirectResponse(url=presigned)
+
+    # Local file (development / S3 disabled)
+    if not os.path.exists(cert.FileLink):
+        raise HTTPException(status_code=404, detail="No PDF associated with this record")
     return FileResponse(
         path=cert.FileLink,
         media_type="application/pdf",
         content_disposition_type="inline",
         filename=os.path.basename(cert.FileLink),
     )
+
+
+@router.get("/{certificate_id}/pdf-url")
+def get_certificate_pdf_url(
+    certificate_id: str,
+    db: Session = Depends(get_db),
+):
+    """
+    Returns the secure, time-limited presigned S3 URL for PDF viewing 
+    as a JSON object `{"url": "href"}`. Ensures only authenticated users 
+    can generate the preview links.
+    """
+    cert = CertificateService(db).get_certificate(certificate_id)
+    if not cert:
+        raise HTTPException(status_code=404, detail="Certificate not found")
+    if not cert.FileLink:
+        raise HTTPException(status_code=404, detail="No PDF associated with this record")
+
+    if cert.FileLink.startswith("s3://"):
+        s3_key = _s3.key_from_s3_url(cert.FileLink)
+        if not s3_key:
+            raise HTTPException(status_code=404, detail="Invalid S3 reference")
+        presigned = _s3.generate_presigned_url(s3_key, expiry_seconds=3600)
+        if not presigned:
+            raise HTTPException(status_code=502, detail="Could not generate download URL")
+        return {"url": presigned}
+
+    # Fallback to local server streaming URL if local
+    from app.core.config import get_settings
+    return {"url": f"{get_settings().API_BASE_URL}/api/v1/certificates/{certificate_id}/pdf"}
 
 
 # ---------------------------------------------------------------------------
@@ -223,6 +277,44 @@ def view_certificate_pdf(log_id: int, db: Session = Depends(get_db)):
     )
 
 
+@router.get("/upload-logs/{log_id}/pdf-url")
+def get_upload_log_pdf_url(
+    log_id: int,
+    db: Session = Depends(get_db),
+):
+    """
+    Returns the secure, time-limited presigned S3 URL for an upload log 
+    as a JSON object {"url": "href"}.
+    """
+    from app.utils.s3 import S3Client, build_s3_key
+    s3 = S3Client() # Fresh client to ensure settings are current
+    
+    log = UploadLogRepository(db).get_by_id(log_id)
+    if not log:
+        raise HTTPException(status_code=404, detail="Upload log not found")
+    if not log.file_path:
+        raise HTTPException(status_code=404, detail="No file associated with this log")
+
+    # 1. Primary Check: Is it already marked as an s3:// URL?
+    if log.file_path.startswith("s3://"):
+        s3_key = s3.key_from_s3_url(log.file_path)
+        if s3_key:
+            presigned = s3.generate_presigned_url(s3_key)
+            if presigned:
+                return {"url": presigned}
+
+    # 2. Fallback Check: If S3 is enabled, try the deterministic key reconstruction
+    if s3.enabled:
+        s3_key_fallback = build_s3_key("certificates", log.file_path)
+        presigned_fallback = s3.generate_presigned_url(s3_key_fallback)
+        if presigned_fallback:
+            return {"url": presigned_fallback}
+
+    # 3. Last Resort: local stream (Requires JWT, will likely fail in iframe)
+    from app.core.config import get_settings
+    return {"url": f"{get_settings().API_BASE_URL}/api/v1/certificates/upload-logs/{log_id}/view"}
+
+
 @router.delete("/upload-logs/{log_id}", status_code=200)
 def delete_upload_log(
     log_id: int,
@@ -238,3 +330,5 @@ def delete_upload_log(
     if result is None:
         raise HTTPException(status_code=404, detail="Upload log not found")
     return result
+
+

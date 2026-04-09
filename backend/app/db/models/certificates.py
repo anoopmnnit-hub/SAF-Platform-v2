@@ -35,12 +35,14 @@ class Certificate(Base):
     # ── Fields 4-6 — Supplier ───────────────────────────────────────────────
     SupplierName = Column(String, nullable=True)
     SupplierAddress = Column(Text, nullable=True)
+    SupplierCountry = Column(String, nullable=True)   # derived by GPT from SupplierAddress
     SupplierCertSystem = Column(String, nullable=True)  # alias for IssuingBody
 
     # ── Fields 7-9 — Recipient ──────────────────────────────────────────────
     CertNumber = Column(String, nullable=True)  # Certificate Number
     RecipientName = Column(String, nullable=True)
     RecipientAddress = Column(Text, nullable=True)
+    RecipientCountry = Column(String, nullable=True)   # derived by GPT from RecipientAddress
 
     # ── Fields 10-12 — Logistics ────────────────────────────────────────────
     DispatchPointAddress = Column(Text, nullable=True)
@@ -58,6 +60,9 @@ class Certificate(Base):
     # ── Fields 19-22 — Quantity & energy ────────────────────────────────────
     CertifiedQuantityMT = Column(DECIMAL, nullable=True)  # Certified Quantity (mt)
     CertifiedQuantityM3 = Column(DECIMAL, nullable=True)  # Certified Quantity (m3)
+    # Which unit came directly from the PDF ('mt' or 'm3'); the other was calculated
+    QuantitySource = Column(String, nullable=True)        # 'mt' | 'm3'
+    ConversionFactor = Column(DECIMAL, nullable=True)     # e.g. 1.25 (m3/mt for SAF)
     EnergyContentMJ = Column(DECIMAL, nullable=True)
     TotalGHGEmissions = Column(DECIMAL, nullable=True)  # gCO2eq/MJ
 
@@ -105,3 +110,6 @@ class Certificate(Base):
     EUDR = Column(String, nullable=True)
     NonGMOFood = Column(String, nullable=True)
     NonGMOTechnical = Column(String, nullable=True)
+
+    # ── Extended fields 56-58 — Auto-derived / catchall ─────────────────────
+    Others = Column(Text, nullable=True)  # any other relevant fields GPT identifies

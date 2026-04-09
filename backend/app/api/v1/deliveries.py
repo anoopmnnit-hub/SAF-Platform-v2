@@ -17,7 +17,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Up
 from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
+from app.api.v1.auth import get_current_user
 from app.core.config import get_settings
+from app.db.models.user import User
 from app.db.session import get_db
 from app.schemas import DeliveryCreate, DeliveryRead, UploadLogRead, UploadLogDetails
 from app.schemas.pagination import PaginatedResponse
@@ -44,6 +46,7 @@ def list_deliveries(
     date_start: Optional[date] = None,
     date_end: Optional[date] = None,
     db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
 ) -> PaginatedResponse[DeliveryRead]:
     """List all deliveries with pagination and filtering."""
     svc = DeliveryService(db)
@@ -63,6 +66,7 @@ def list_deliveries(
 def create_delivery(
     payload: DeliveryCreate,
     db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
 ) -> DeliveryRead:
     """Create a single delivery record."""
     return DeliveryService(db).create_delivery(payload)
@@ -73,6 +77,7 @@ def update_delivery(
     delivery_id: str,
     payload: DeliveryCreate,
     db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
 ) -> DeliveryRead:
     """Update mutable delivery fields. DeliveryID is immutable."""
     result = DeliveryService(db).update_delivery(delivery_id, payload)
@@ -85,6 +90,7 @@ def update_delivery(
 def delete_delivery(
     delivery_id: str,
     db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
 ) -> Response:
     """Permanently delete a delivery record."""
     if not DeliveryService(db).delete_delivery(delivery_id):
@@ -102,6 +108,7 @@ async def upload_deliveries(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
 ):
     """
     Accept a CSV/Excel file; persist it and queue a background import task.

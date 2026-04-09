@@ -1,12 +1,24 @@
 # Core API
 fastapi==0.115.0
 uvicorn[standard]==0.30.6
-pydantic==2.9.2
+pydantic>=2.10.0
+pydantic[email]>=2.10.0
 python-multipart==0.0.9
 
 # Database
 sqlalchemy==2.0.36
 psycopg2-binary==2.9.10          # works on macOS (Apple Silicon & Intel)
+alembic>=1.13                    # production database migrations
+
+# Authentication
+python-jose[cryptography]>=3.3   # JWT creation & verification
+bcrypt>=5.0                      # password hashing (passlib incompatible with Python 3.14)
+
+# Production server
+gunicorn>=22.0                   # process manager (ECS/Docker)
+
+# AWS (Phase 2 — S3 file storage)
+boto3>=1.34
 
 # Data Processing
 pandas

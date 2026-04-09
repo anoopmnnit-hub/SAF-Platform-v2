@@ -212,7 +212,13 @@ export default function Deliveries() {
 
       <div className="action-grid">
         <div className="action-card" onClick={() => fileInputRef.current?.click()}>
-          <div className="action-icon blue">🚚</div>
+          <div className="action-icon blue">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+          </div>
           <div className="action-content">
             <h3>Upload Delivery Records</h3>
             <p>Upload SAP export, CSV, or supplier PDF delivery notes.</p>
@@ -220,7 +226,12 @@ export default function Deliveries() {
         </div>
 
         <div className="action-card" onClick={() => { resetForm(); setFormOpen(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
-          <div className="action-icon green">📝</div>
+          <div className="action-icon green">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          </div>
           <div className="action-content">
             <h3>New Delivery</h3>
             <p>Manually create a single delivery record.</p>
@@ -250,7 +261,7 @@ export default function Deliveries() {
         <div className="modal-overlay" onClick={() => { if (!editingId) { resetForm(); setFormOpen(false); } }}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 700, width: "100%", maxHeight: "90vh", display: "flex", flexDirection: "column" }}>
             <div className="modal-header" style={{ flexShrink: 0 }}>
-              <h2 className="modal-title">{editingId ? "Edit Delivery" : "New Delivery"}</h2>
+              <h2 className="modal-title font-medium">{editingId ? "Edit Delivery" : "New Delivery"}</h2>
               <button className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => { resetForm(); setFormOpen(false); }}>✕ Close</button>
             </div>
             <div className="modal-body" style={{ overflowY: "auto", flex: 1, padding: "20px" }}>
@@ -333,7 +344,7 @@ export default function Deliveries() {
             style={{ cursor: "pointer", userSelect: "none", display: "flex", justifyContent: "space-between", alignItems: "center" }}
             onClick={() => setHistoryOpen(!historyOpen)}
           >
-            <div className="table-title">⏳ Recent Uploads</div>
+            <div className="table-title">Recent Uploads</div>
             <span style={{ fontSize: 18, transition: "transform 0.2s", display: "inline-block", transform: historyOpen ? "rotate(0deg)" : "rotate(180deg)" }}>▴</span>
           </div>
 
@@ -460,7 +471,7 @@ export default function Deliveries() {
 
       <div className="table-card">
         <div className="table-header">
-          <div className="table-title">🚚 SAF Deliveries</div>
+          <div className="table-title">SAF Deliveries</div>
         </div>
 
         <div style={{ padding: "12px 20px", background: "#f9fafb", borderBottom: "1px solid #e5e7eb" }}>
@@ -630,11 +641,11 @@ function UploadFeedback({ log, onDismiss }: { log: UploadLog; onDismiss: () => v
     <div className="modal-overlay" onClick={onDismiss}>
       <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: previewData ? 800 : 500, width: "100%" }}>
         <div className="modal-header">
-          <h2 className="modal-title">📤 Upload Results: {log.filename}</h2>
+          <h2 className="modal-title font-medium">Upload Results: {log.filename}</h2>
           <div style={{ display: "flex", gap: "8px" }}>
             <button className="btn btn-primary" style={{ padding: "4px 8px", fontSize: 11 }} onClick={handleDownload}>⬇ Download File</button>
             <button className="btn btn-secondary" style={{ padding: "4px 8px", fontSize: 11, background: previewData ? "#e5e7eb" : undefined }} onClick={loadPreview}>
-              {previewData ? "Hide Preview" : "👁 Preview Data"}
+              {previewData ? "Hide Preview" : "Preview Data"}
             </button>
             <button className="btn btn-secondary" style={{ padding: "4px 8px", fontSize: 11 }} onClick={onDismiss}>✕ Close</button>
           </div>
@@ -650,7 +661,7 @@ function UploadFeedback({ log, onDismiss }: { log: UploadLog; onDismiss: () => v
                   style={{ padding: "8px 12px", background: "#f0fdf4", cursor: "pointer", display: "flex", justifyContent: "space-between" }}
                   onClick={() => toggle("successful")}
                 >
-                  <span style={{ fontSize: 13, color: "#166534", fontWeight: 600 }}>✅ Successful ({results.successful?.length ?? 0})</span>
+                  <span style={{ fontSize: 13, color: "#166534", fontWeight: 600 }}>Successful ({results.successful?.length ?? 0})</span>
                   <span>{openCategory === "successful" ? "▴" : "▾"}</span>
                 </div>
                 {openCategory === "successful" && (
@@ -668,7 +679,7 @@ function UploadFeedback({ log, onDismiss }: { log: UploadLog; onDismiss: () => v
                   style={{ padding: "8px 12px", background: "#fefce8", cursor: "pointer", display: "flex", justifyContent: "space-between" }}
                   onClick={() => toggle("skipped")}
                 >
-                  <span style={{ fontSize: 13, color: "#854d0e", fontWeight: 600 }}>⚠️ Skipped ({results.skipped?.length ?? 0})</span>
+                  <span style={{ fontSize: 13, color: "#854d0e", fontWeight: 600 }}>Skipped ({results.skipped?.length ?? 0})</span>
                   <span>{openCategory === "skipped" ? "▴" : "▾"}</span>
                 </div>
                 {openCategory === "skipped" && (
@@ -686,7 +697,7 @@ function UploadFeedback({ log, onDismiss }: { log: UploadLog; onDismiss: () => v
                   style={{ padding: "8px 12px", background: "#fef2f2", cursor: "pointer", display: "flex", justifyContent: "space-between" }}
                   onClick={() => toggle("errors")}
                 >
-                  <span style={{ fontSize: 13, color: "#991b1b", fontWeight: 600 }}>❌ Errors ({results.errors?.length ?? 0})</span>
+                  <span style={{ fontSize: 13, color: "#991b1b", fontWeight: 600 }}>Errors ({results.errors?.length ?? 0})</span>
                   <span>{openCategory === "errors" ? "▴" : "▾"}</span>
                 </div>
                 {openCategory === "errors" && (

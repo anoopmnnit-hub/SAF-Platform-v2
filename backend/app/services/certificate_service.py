@@ -23,6 +23,7 @@ from datetime import date, datetime
 from typing import Optional
 
 import pdfplumber
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -33,6 +34,8 @@ from app.repositories.certificate_repository import CertificateRepository
 from app.repositories.upload_log_repository import UploadLogRepository
 from app.schemas import CertificateCreate
 from app.utils.date_utils import parse_date
+from app.utils.geo_utils import normalize_country
+from app.utils.s3 import S3Client, build_s3_key
 
 logger = logging.getLogger(__name__)
 
@@ -172,11 +175,17 @@ class CertificateService:
         """
         Background task: run LLM extraction on a PDF and persist the result.
 
+        After extraction:
+          1. The PDF is uploaded to S3 (if S3_ENABLED=true).
+          2. ``FileLink`` in the DB is set to the S3 URL (or local path as fallback).
+          3. The local temp file is removed after a successful S3 upload.
+
         Opens its own DB session because the request-scoped session will have
         closed before this task executes.
         """
         db = SessionLocal()
         settings = get_settings()
+        s3 = S3Client()
         try:
             cert_repo = CertificateRepository(db)
             log_repo = UploadLogRepository(db)
@@ -205,8 +214,26 @@ class CertificateService:
                 parsed_json = _regex_fallback_extract(file_path)
                 extraction_method = "regex_fallback"
 
-            # Map the 55-field JSON to the 10-column Certificate DB model
-            cert_id, entity = _map_to_certificate(parsed_json, file_path)
+            # ── S3 Upload ────────────────────────────────────────────────────
+            # Try to upload the PDF to S3; fall back to local path on failure.
+            effective_file_link = file_path  # default: local disk
+            if settings.S3_ENABLED and s3.enabled:
+                s3_key = build_s3_key("certificates", file_path)
+                s3_url = s3.upload_file(file_path, s3_key, content_type="application/pdf")
+                if s3_url:
+                    effective_file_link = s3_url
+                    # Update the log record to point to the S3 URL
+                    log.file_path = s3_url
+                    # Clean up local temp file after successful S3 upload
+                    try:
+                        import os
+                        os.remove(file_path)
+                        logger.info("[CertService] Removed local temp file: %s", file_path)
+                    except OSError:
+                        pass  # non-fatal
+
+            # Map the 55-field JSON to the Certificate DB model
+            cert_id, entity = _map_to_certificate(db, parsed_json, effective_file_link)
 
             if cert_repo.exists(cert_id):
                 skipped.append(
@@ -276,7 +303,7 @@ def _safe_str(value: object, max_len: int = 500) -> str:
     return s[:max_len] if max_len else s
 
 
-def _map_to_certificate(parsed: dict, file_path: str) -> tuple[str, models.Certificate]:
+def _map_to_certificate(db: Session, parsed: dict, file_path: str) -> tuple[str, models.Certificate]:
     """
     Map all 55 LLM-extracted JSON fields to the ``Certificate`` ORM model.
 
@@ -307,9 +334,84 @@ def _map_to_certificate(parsed: dict, file_path: str) -> tuple[str, models.Certi
         parsed.get("Total GHG Emissions (gCO2eq/MJ)") or parsed.get("EnergyContent_MJ")
     )
 
-    # ── Dates ─────────────────────────────────────────────────────────────────
+    # ── Quantity source detection ─────────────────────────────────────────────
+    # Determine which unit was in the PDF vs calculated.
+    # The SAF default conversion factor is 1.25 m3/mt (1 mt = 1.25 m3).
+    # But we check if the supplier has a custom factor.
+    SAF_FACTOR = 1.25
+    supplier_name = _safe_str(
+        parsed.get("Supplier") or parsed.get("SupplierName")
+    ).strip()
+    
+    if supplier_name:
+        # Case-insensitive lookup for supplier CF
+        supplier = db.query(models.Supplier).filter(
+            func.lower(models.Supplier.SupplierName) == supplier_name.lower()
+        ).first()
+        if supplier and supplier.ConversionFactor:
+            SAF_FACTOR = float(supplier.ConversionFactor)
+
+    raw_mt_str = str(parsed.get("Certified Quantity (mt)") or parsed.get("Quantity") or "")
+    raw_m3_str = str(parsed.get("Certified Quantity (m3)") or "")
+    has_raw_mt = bool(raw_mt_str.strip())
+    has_raw_m3 = bool(raw_m3_str.strip())
+
+    if has_raw_mt and not has_raw_m3:
+        # mt was in the PDF, m3 was calculated
+        quantity_source = "mt"
+        if vol_mt:
+            vol_m3 = round(vol_mt * SAF_FACTOR, 4)
+        conversion_factor = SAF_FACTOR
+    elif has_raw_m3 and not has_raw_mt:
+        # m3 was in the PDF, mt was calculated
+        quantity_source = "m3"
+        if vol_m3:
+            vol_mt = round(vol_m3 / SAF_FACTOR, 4)
+        conversion_factor = SAF_FACTOR
+    elif has_raw_mt and has_raw_m3:
+        # Both present — trust both as-is, record source as mt (primary)
+        quantity_source = "mt"
+        # Re-derive conversion factor from actual values if they differ from default
+        if vol_mt and vol_m3:
+            conversion_factor = round(vol_m3 / vol_mt, 6)
+        else:
+            conversion_factor = SAF_FACTOR
+    else:
+        quantity_source = None
+        conversion_factor = None
+
     date_str = parsed.get("Date of Issuance") or parsed.get("IssuanceDate")
     issue_date = parse_date(str(date_str)) if date_str else datetime.today().date()
+
+    issuing_system = _safe_str(
+        parsed.get("Supplier Certification System")
+        or parsed.get("IssuingSystem")
+    )
+    
+    # ── Post-extraction reinforcement for ISCC PLUS (Independent of AI output) ──
+    raw_text_upper = _safe_str(parsed.get("_raw_text", "")).upper()
+    if not raw_text_upper:
+        # Fallback to checking the entire parsed dict if _raw_text is missing
+        raw_text_upper = str(parsed).upper()
+    
+    if "ISCC PLUS" in raw_text_upper or "ISCC+" in raw_text_upper:
+        if issuing_system != "ISCC PLUS":
+            logger.info("[CertService] Upgrading System to ISCC PLUS (found in raw text).")
+            issuing_system = "ISCC PLUS"
+    elif not issuing_system:
+        # If still nothing, check if generic "ISCC" or others are in text
+        if "ISCC EU" in raw_text_upper:
+            issuing_system = "ISCC EU"
+        elif "ISCC" in raw_text_upper:
+            issuing_system = "ISCC"
+        else:
+            logger.info("[CertService] No certification system found in LLM or text.")
+            issuing_system = "Unknown"
+
+    # Sync ISCC compliance if system is ISCC
+    iscc_compliant = _safe_str(parsed.get("ISCC Compliant"))
+    if "ISCC" in issuing_system.upper() and not iscc_compliant:
+        iscc_compliant = "Yes"
 
     entity = models.Certificate(
         # ── Original 10 core columns ─────────────────────────────────────────
@@ -333,11 +435,7 @@ def _map_to_certificate(parsed: dict, file_path: str) -> tuple[str, models.Certi
             or "Unknown",
             50,
         ),
-        IssuingBody=_safe_str(
-            parsed.get("Supplier Certification System")
-            or parsed.get("IssuingSystem")
-            or "Unknown"
-        ),
+        IssuingBody=issuing_system,
         IssueDate=issue_date,
         FileLink=str(file_path),
         # ── Extended 55-field columns ─────────────────────────────────────────
@@ -345,10 +443,12 @@ def _map_to_certificate(parsed: dict, file_path: str) -> tuple[str, models.Certi
         ContractNumber=_safe_str(parsed.get("Contract Number")),
         SupplierName=_safe_str(parsed.get("Supplier Name")),
         SupplierAddress=_safe_str(parsed.get("Supplier Address")),
-        SupplierCertSystem=_safe_str(parsed.get("Supplier Certification System")),
+        SupplierCountry=normalize_country(_safe_str(parsed.get("Supplier Country"))),
+        SupplierCertSystem=issuing_system,
         CertNumber=_safe_str(parsed.get("Certificate Number")),
         RecipientName=_safe_str(parsed.get("Recipient Name")),
         RecipientAddress=_safe_str(parsed.get("Recipient Address")),
+        RecipientCountry=normalize_country(_safe_str(parsed.get("Recipient Country"))),
         DispatchPointAddress=_safe_str(parsed.get("Dispatch Point Address")),
         ReceivingPointAddress=_safe_str(parsed.get("Receiving Point Address")),
         DateOfDispatch=_safe_str(parsed.get("Date of Dispatch")),
@@ -364,10 +464,12 @@ def _map_to_certificate(parsed: dict, file_path: str) -> tuple[str, models.Certi
         StartDateOfBiofuelUse=_safe_str(parsed.get("Start date of biofuel use")),
         CertifiedQuantityMT=vol_mt or None,
         CertifiedQuantityM3=vol_m3 or None,
+        QuantitySource=quantity_source,
+        ConversionFactor=conversion_factor,
         EnergyContentMJ=energy or None,
         TotalGHGEmissions=ghg or None,
         EUREDCompliant=_safe_str(parsed.get("EU RED Compliant")),
-        ISCCCompliant=_safe_str(parsed.get("ISCC Compliant")),
+        ISCCCompliant=iscc_compliant or _safe_str(parsed.get("ISCC Compliant")),
         ChainOfCustody=_safe_str(parsed.get("Chain of Custody")),
         ComplyWithArt29RED3=_safe_str(parsed.get("Comply with Art 29/RED3")),
         CultivatedAsIntermediateCrop=_safe_str(
@@ -403,6 +505,7 @@ def _map_to_certificate(parsed: dict, file_path: str) -> tuple[str, models.Certi
         EUDR=_safe_str(parsed.get("EUDR")),
         NonGMOFood=_safe_str(parsed.get("Non-GMO Food")),
         NonGMOTechnical=_safe_str(parsed.get("Non-GMO Technical")),
+        Others=_safe_str(parsed.get("Others")),
     )
     return cert_id, entity
 
@@ -416,7 +519,7 @@ def _regex_fallback_extract(file_path: str) -> dict:
     """
     text = ""
     with pdfplumber.open(file_path) as pdf:
-        for page in pdf.pages[:3]:
+        for page in pdf.pages[:6]:
             page_text = page.extract_text()
             if page_text:
                 text += str(page_text) + "\n"
@@ -428,11 +531,23 @@ def _regex_fallback_extract(file_path: str) -> dict:
     cert_id = _find(
         r"Unique\s*(?:Number|No\.?)\s*(?:of\s*the\s*(?:PoS|Sustainability\s*Declaration))?[\s:]*([A-Za-z0-9\-]+)"
     )
-    issuer = (
-        "ISCC EU"
-        if "ISCC EU" in text
-        else ("ISCC PLUS" if "ISCC PLUS" in text else "Unknown")
-    )
+    # Enhanced inference for Certification System
+    issuer = "Unknown"
+    text_upper = text.upper()
+    if "ISCC PLUS" in text_upper:
+        issuer = "ISCC PLUS"
+    elif "ISCC EU" in text_upper:
+        issuer = "ISCC EU"
+    elif "REDCERT-EU" in text_upper or "REDCERT" in text_upper:
+        issuer = "REDcert-EU"
+    elif "SURE" in text_upper:
+        issuer = "SURE"
+    elif "KBS" in text_upper:
+        issuer = "KBS"
+    elif "BETTER BIOMASS" in text_upper:
+        issuer = "Better Biomass"
+    elif "ISCC" in text_upper:
+        issuer = "ISCC"
 
     return {
         "PoS Number": cert_id,

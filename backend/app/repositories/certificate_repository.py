@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.db import models
 from app.repositories.base_repository import BaseRepository
+from app.utils.geo_utils import address_to_iata, iata_display, normalize_country
 
 logger = logging.getLogger(__name__)
 
@@ -105,3 +106,97 @@ class CertificateRepository(BaseRepository[models.Certificate]):
             .filter(models.Certificate.FileLink == file_path)
             .all()
         )
+
+    def get_total_volume_for_year(self, year: int) -> float:
+        """Calculate total volume in Metric Tons (mt) for a specific year."""
+        from sqlalchemy import func, extract
+        result = (
+            self._db.query(func.sum(models.Certificate.CertifiedVolume))
+            .filter(extract("year", models.Certificate.IssueDate) == year)
+            .scalar()
+        )
+        return float(result) if result else 0.0
+
+    def get_volume_distribution_by_airport(self, year: int) -> list[dict]:
+        """Aggregate total volume by airport using IATA codes."""
+        from sqlalchemy import func, extract
+        results = (
+            self._db.query(
+                models.Certificate.ReceivingPointAddress.label("address"),
+                func.sum(models.Certificate.CertifiedVolume).label("value")
+            )
+            .filter(extract("year", models.Certificate.IssueDate) == year)
+            .group_by(models.Certificate.ReceivingPointAddress)
+            .all()
+        )
+        # Aggregate using IATA codes so multiple address strings for the same
+        # airport are merged into one bucket.
+        buckets: dict[str, dict] = {}
+        for r in results:
+            code, name = address_to_iata(r.address)
+            label = iata_display(code, name)  # e.g. "LHR - London Heathrow Airport"
+            vol = float(r.value or 0)
+            if label in buckets:
+                buckets[label]["value"] += vol
+            else:
+                buckets[label] = {"name": label, "code": code, "airport_name": name, "value": vol}
+        return list(buckets.values())
+
+    def get_volume_distribution_by_country(self, year: int) -> list[dict]:
+        """Aggregate total volume in Metric Tons (mt) by country extracted from ReceivingPointAddress."""
+        from sqlalchemy import func, extract
+        
+        # We fetch (address, volume) and aggregate in Python to handle string parsing reliably
+        results = (
+            self._db.query(
+                models.Certificate.ReceivingPointAddress,
+                func.sum(models.Certificate.CertifiedVolume)
+            )
+            .filter(extract("year", models.Certificate.IssueDate) == year)
+            .group_by(models.Certificate.ReceivingPointAddress)
+            .all()
+        )
+        
+        distribution: dict[str, float] = {}
+        for addr, vol in results:
+            if addr and "," in addr:
+                country = addr.split(",")[-1].strip()
+            elif addr and "\n" in addr:
+                country = addr.strip().split("\n")[-1].strip()
+            else:
+                country = addr.strip() if addr else "Unknown"
+
+            country = normalize_country(country) or "Unknown"
+            distribution[country] = distribution.get(country, 0) + float(vol or 0)
+
+        return [{"name": k, "value": v} for k, v in distribution.items()]
+
+    def get_avg_ghg_intensity_for_year(self, year: int) -> float:
+        """Calculate average GHGIntensity for a specific year."""
+        from sqlalchemy import func, extract
+        result = (
+            self._db.query(func.avg(models.Certificate.GHGIntensity))
+            .filter(extract("year", models.Certificate.IssueDate) == year)
+            .scalar()
+        )
+        return float(result) if result else 0.0
+
+    def get_ghg_intensity_by_month(self, year: int) -> list[dict]:
+        """Calculate average GHG intensity per month for a specific year."""
+        from sqlalchemy import func, extract
+        MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                       "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        results = (
+            self._db.query(
+                extract("month", models.Certificate.IssueDate).label("month"),
+                func.avg(models.Certificate.GHGIntensity).label("avg_ghg"),
+            )
+            .filter(extract("year", models.Certificate.IssueDate) == year)
+            .group_by(extract("month", models.Certificate.IssueDate))
+            .order_by(extract("month", models.Certificate.IssueDate))
+            .all()
+        )
+        return [
+            {"month": MONTH_NAMES[int(r.month) - 1], "avg_ghg": round(float(r.avg_ghg or 0), 2)}
+            for r in results
+        ]

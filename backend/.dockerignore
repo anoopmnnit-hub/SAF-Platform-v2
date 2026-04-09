@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.env
+.pytest_cache/
+.coverage
+htmlcov/
+*.log
+saf_compliance.db
+uploads/
+sample_pdf/
+.DS_Store

@@ -1,0 +1,9 @@
+# Local terraform state
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+
+# Sensitive variables
+*.tfvars
+*.tfvars.json

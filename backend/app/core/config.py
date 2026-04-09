@@ -61,6 +61,33 @@ class Settings(BaseSettings):
     ALLOWED_SPREADSHEET_EXTENSIONS: tuple[str, ...] = (".csv", ".xls", ".xlsx")
     ALLOWED_CERTIFICATE_EXTENSIONS: tuple[str, ...] = (".pdf", ".PDF")
 
+    # -----------------------------------------------------------------
+    # JWT Authentication
+    # -----------------------------------------------------------------
+    # Generate a strong key with: openssl rand -hex 32
+    SECRET_KEY: str = "CHANGE_ME_IN_PRODUCTION_USE_openssl_rand_hex_32"
+    ALGORITHM: str = "HS256"
+    # Token lifetime in minutes (8 hours for a full working day)
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
+
+    # -----------------------------------------------------------------
+    # CORS — restrict to your actual origins in production
+    # -----------------------------------------------------------------
+    CORS_ALLOWED_ORIGINS: str = "http://localhost:5173,http://localhost:3000,http://localhost:8000"
+
+    # -----------------------------------------------------------------
+    # AWS (S3 file storage — Phase 2)
+    # -----------------------------------------------------------------
+    # Set S3_ENABLED=true in production. When false the app stores files
+    # locally on disk (same as before) — graceful degradation for local dev.
+    S3_ENABLED: bool = False
+    AWS_REGION: str = "eu-central-1"
+    S3_BUCKET_NAME: str = ""
+    AWS_ACCESS_KEY_ID: str = ""
+    AWS_SECRET_ACCESS_KEY: str = ""
+
+    # ── Configuration ──
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"

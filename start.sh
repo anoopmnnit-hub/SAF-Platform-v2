@@ -42,12 +42,23 @@ fi
 echo -e "${GREEN}[ DB ] PostgreSQL is running.${NC}"
 
 # Create DB user & database if they don't already exist
-echo -e "${YELLOW}[ DB ] Creating saf_user and saf_platform database (if needed)...${NC}"
-psql -U "$(whoami)" postgres -tc "SELECT 1 FROM pg_roles WHERE rolname='saf_user'" | grep -q 1 \
-    || psql -U "$(whoami)" postgres -c "CREATE USER saf_user WITH PASSWORD 'saf_password';"
+echo -e "${YELLOW}[ DB ] Checking database access...${NC}"
 
-psql -U "$(whoami)" postgres -tc "SELECT 1 FROM pg_database WHERE datname='saf_platform'" | grep -q 1 \
-    || psql -U "$(whoami)" postgres -c "CREATE DATABASE saf_platform OWNER saf_user;"
+# Try to connect with saf_user first to see if it's already set up
+if PGPASSWORD=saf_password psql -h localhost -U saf_user -d saf_platform -c "SELECT 1" &>/dev/null; then
+    echo -e "${GREEN}[ DB ] Database already accessible with saf_user.${NC}"
+else
+    echo -e "${YELLOW}[ DB ] saf_user/saf_platform not accessible. Attempting creation via superuser...${NC}"
+    # Create DB user & database if they don't already exist (requires superuser/whoami access)
+    # This might prompt for password if pg_hba.conf requires it
+    psql -U "$(whoami)" postgres -tc "SELECT 1 FROM pg_roles WHERE rolname='saf_user'" | grep -q 1 \
+        || psql -U "$(whoami)" postgres -c "CREATE USER saf_user WITH PASSWORD 'saf_password';"
+    
+    psql -U "$(whoami)" postgres -tc "SELECT 1 FROM pg_database WHERE datname='saf_platform'" | grep -q 1 \
+        || psql -U "$(whoami)" postgres -c "CREATE DATABASE saf_platform OWNER saf_user;"
+    
+    echo -e "${GREEN}[ DB ] Database creation attempt finished.${NC}"
+fi
 
 echo -e "${GREEN}[ DB ] Database ready.${NC}"
 echo ""
@@ -114,7 +125,7 @@ echo -e "${GREEN}[ FRONTEND ] Starting React/Vite on http://localhost:5173 ...${
 echo ""
 
 # Launch frontend in background (log to frontend.log)
-nohup npm run dev > "$ROOT/frontend.log" 2>&1 &
+nohup npx vite --host 0.0.0.0 --port 5173 > "$ROOT/frontend.log" 2>&1 &
 FRONTEND_PID=$!
 echo "$FRONTEND_PID" > "$ROOT/.frontend.pid"
 echo -e "${GREEN}[ FRONTEND ] Started (PID $FRONTEND_PID). Logs → frontend.log${NC}"
