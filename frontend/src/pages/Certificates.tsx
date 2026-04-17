@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import {
   Certificate, getCertificates, createCertificate, updateCertificate,
-  deleteCertificate, CertificateFilters, uploadCertificates,
+  deleteCertificate, CertificateFilters, uploadCertificates, uploadCertificatesBatch,
   getCertificateUploadStatus, getCertificateUploadLogs, UploadLog,
   deleteCertificateUploadLog, UploadLogFilters, API_BASE_URL,
   getSuppliers, Supplier, getCertificatePdfUrl, getUploadLogPdfUrl
@@ -46,6 +46,7 @@ const EMPTY_FORM: Record<string, string> = {
   Transport: "", ElectricityProduction: "", ElectricityOutermost: "",
   HeatingAndCooling: "", CoalSubstitution: "",
   FSS: "", EUDR: "", NonGMOFood: "", NonGMOTechnical: "",
+  QuantitySource: "",
 };
 
 function certToForm(c: Certificate): Record<string, string> {
@@ -105,9 +106,8 @@ const FORM_SECTIONS = [
   {
     title: "Quantity & Energy",
     fields: [
-      { key: "CertifiedVolume", label: "Certified Volume (mt) *", required: true },
-      { key: "CertifiedQuantityMT", label: "Certified Quantity (mt)" },
-      { key: "CertifiedQuantityM3", label: "Certified Quantity (m³)" },
+      { key: "CertifiedVolume", label: "Certified Quantity (mt) *", required: true },
+      { key: "CertifiedQuantityM3", label: "Certified Volume (m³)" },
       { key: "EnergyContentMJ", label: "Energy Content (MJ)" },
       { key: "GHGIntensity", label: "GHG Intensity (gCO₂eq/MJ)", required: true },
       { key: "TotalGHGEmissions", label: "Total GHG Emissions (gCO₂eq/MJ)" },
@@ -351,6 +351,8 @@ export default function Certificates() {
   const [deleteTarget, setDeleteTarget] = useState<UploadLog | null>(null);
   const [deleteRecord, setDeleteRecord] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [unsuccessfulRows, setUnsuccessfulRows] = useState<any[]>([]);
+  const [unsuccessfulTypeFilter, setUnsuccessfulTypeFilter] = useState("all");
 
   async function loadData(silent = false) {
     if (!silent) setLoading(true);
@@ -370,6 +372,22 @@ export default function Certificates() {
       const logs = await getCertificateUploadLogs({ ...historyFilters, page: historyPage, size: historySize });
       setUploadHistory(logs.items);
       setHistoryTotal(logs.total);
+      
+      // Aggregate unsuccessful rows from all logs on current page
+      const aggRows: any[] = [];
+      logs.items.forEach((log: UploadLog) => {
+        if (log.details?.skipped) {
+          log.details.skipped.forEach((s: any) => {
+            aggRows.push({ ...s, type: 'skipped', fileName: log.filename, timestamp: log.timestamp });
+          });
+        }
+        if (log.details?.errors) {
+          log.details.errors.forEach((e: any) => {
+            aggRows.push({ ...e, type: 'error', fileName: log.filename, timestamp: log.timestamp });
+          });
+        }
+      });
+      setUnsuccessfulRows(aggRows);
     } catch (err: any) { console.error(err); }
   }
 
@@ -407,13 +425,24 @@ export default function Certificates() {
   }, []);
 
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
     try {
       setUploading(true); setError(null); setActiveUploadLog(null);
-      const res = await uploadCertificates(file);
-      setPolling(true);
-      pollStatus(res.log_id);
+      
+      if (files.length === 1) {
+        // Single file: keep original behavior (polling + auto-feedback)
+        const res = await uploadCertificates(files[0]);
+        setPolling(true);
+        pollStatus(res.log_id);
+      } else {
+        // Batch upload
+        await uploadCertificatesBatch(files);
+        // For batch, we just refresh the history and let user see status there
+        setUploading(false);
+        await loadHistoryData();
+        alert(`Successfully queued ${files.length} certificates for processing. Check the 'Recent Uploads' section below for status updates.`);
+      }
     } catch (err: any) {
       setError(err.message ?? "Failed to upload file");
       setUploading(false);
@@ -460,10 +489,11 @@ export default function Certificates() {
       BatchNo: form.BatchNo.trim(),
       CertifiedVolume: vol,
       GHGIntensity: ghg,
-      CertifiedQuantityMT: form.CertifiedQuantityMT ? Number(form.CertifiedQuantityMT) : null,
+      CertifiedQuantityMT: vol,
       CertifiedQuantityM3: form.CertifiedQuantityM3 ? Number(form.CertifiedQuantityM3) : null,
       EnergyContentMJ: form.EnergyContentMJ ? Number(form.EnergyContentMJ) : null,
       TotalGHGEmissions: form.TotalGHGEmissions ? Number(form.TotalGHGEmissions) : null,
+      QuantitySource: form.QuantitySource || null,
       IssueDate: form.IssueDate,
       Feedstock: form.Feedstock.trim() || "Unknown",
       Pathway: form.Pathway.trim() || "Unknown",
@@ -502,18 +532,47 @@ export default function Certificates() {
     } catch (err: any) { alert(err.message ?? "Failed to delete certificate"); }
   }
 
-  const setF = (k: string) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
+  const setF = (k: string) => (v: string) => {
+    setForm((f) => {
+      const next = { ...f, [k]: v };
+      const supplier = Object.values(supplierMap).find(s => s.SupplierName === f.SupplierName);
+      const factor = supplier?.ConversionFactor ? Number(supplier.ConversionFactor) : 1.5;
+
+      if (k === "CertifiedVolume") {
+        const val = Number(v);
+        next.QuantitySource = "man_mt";
+        if (!isNaN(val) && v !== "") {
+          next.CertifiedQuantityM3 = (val * factor).toFixed(4);
+        }
+      } else if (k === "CertifiedQuantityM3") {
+        const val = Number(v);
+        next.QuantitySource = "man_m3";
+        if (!isNaN(val) && v !== "") {
+          next.CertifiedVolume = (val / factor).toFixed(4);
+        }
+      } else if (k === "SupplierName") {
+        // If supplier changes, recalculate using new factor if we have a volume
+        const newSupplier = Object.values(supplierMap).find(s => s.SupplierName === v);
+        const newFactor = newSupplier?.ConversionFactor ? Number(newSupplier.ConversionFactor) : 1.5;
+        const curVol = Number(f.CertifiedVolume);
+        if (!isNaN(curVol) && f.CertifiedVolume !== "") {
+          next.CertifiedQuantityM3 = (curVol * newFactor).toFixed(4);
+        }
+      }
+      return next;
+    });
+  };
 
   return (
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Certificate Register (PoS/PoC)</h1>
-          <p className="page-subtitle">Manage your sustainability certificates</p>
+          <h1 className="page-title">Certificate Register Center</h1>
+          <p className="page-subtitle">Manage successful and unsuccessful certificate imports</p>
         </div>
       </div>
 
-      <input type="file" accept=".pdf" style={{ display: "none" }} ref={fileInputRef} onChange={handleFileUpload} />
+      <input type="file" accept=".pdf" multiple style={{ display: "none" }} ref={fileInputRef} onChange={handleFileUpload} />
 
       <div className="action-grid">
         <div className="action-card" onClick={() => fileInputRef.current?.click()}>
@@ -731,10 +790,12 @@ export default function Certificates() {
         </div>
       )}
 
-      {/* ── Certificate Grid (summary view, unchanged columns) ── */}
+
+
+      {/* ── Successful Certificate Register ── */}
       <div className="table-card">
         <div className="table-header">
-          <div className="table-title">Certificate Register (PoS/PoC)</div>
+          <div className="table-title">Successful Certificate Register (PoS/PoC)</div>
         </div>
 
         <div style={{ padding: "12px 20px", background: "#f9fafb", borderBottom: "1px solid #e5e7eb" }}>
@@ -791,20 +852,46 @@ export default function Certificates() {
               <table className="data-table" style={{ width: "100%", tableLayout: "fixed" }}>
                 <thead style={{ position: "sticky", top: 0, zIndex: 2, background: "#f9fafb" }}>
                   <tr>
-                    <th style={{ width: "16%" }}>Certificate No.</th>
-                    <th style={{ width: "12%" }}>Issue Date</th>
-                    <th style={{ width: "18%" }}>Supplier</th>
-                    <th style={{ width: "14%" }}>Issuing Body</th>
-                    <th style={{ width: "12%" }}>Volume (mt)</th>
-                    <th style={{ width: "12%" }}>GHG Intensity</th>
-                    <th style={{ width: "16%" }}>Actions</th>
+                    <th style={{ width: "12%" }}>Certificate No.</th>
+                    <th style={{ width: "9%" }}>Issue Date</th>
+                    <th style={{ width: "12%" }}>Supplier</th>
+                    <th style={{ width: "9%" }}>Certified Quantity (mt)</th>
+                    <th style={{ width: "9%" }}>MT Src</th>
+                    <th style={{ width: "9%" }}>Certified Volume (m³)</th>
+                    <th style={{ width: "9%" }}>M3 Src</th>
+                    <th style={{ width: "7%" }}>CF</th>
+                    <th style={{ width: "9%" }}>GHG / MJ</th>
+                    <th style={{ width: "15%" }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((c) => {
-                    const vol = c.CertifiedQuantityMT != null
+                    const vol_mt = c.CertifiedQuantityMT != null
                       ? Number(c.CertifiedQuantityMT).toLocaleString(undefined, { maximumFractionDigits: 2 })
-                      : Number(c.CertifiedVolume).toFixed(2);
+                      : Number(c.CertifiedVolume || 0).toFixed(2);
+                    const vol_m3 = c.CertifiedQuantityM3 != null
+                      ? Number(c.CertifiedQuantityM3).toLocaleString(undefined, { maximumFractionDigits: 2 })
+                      : "—";
+
+                    const isPDF = c.QuantitySource?.startsWith("pdf_");
+                    const baseSource = c.QuantitySource?.replace("pdf_", "").replace("man_", "");
+                    
+                    // Display Logic:
+                    // If source contains 'mt' (or 'both') -> mt is PDF or MANUAL, m3 is CALC
+                    // If source contains 'm3' (or 'both') -> m3 is PDF or MANUAL, mt is CALC
+                    const mtIsPrimary = baseSource === "both" || baseSource === "mt";
+                    const m3IsPrimary = baseSource === "both" || baseSource === "m3";
+                    
+                    const mtSourceText = mtIsPrimary ? (isPDF ? "PDF" : "MANUAL") : "CALC";
+                    const m3SourceText = m3IsPrimary ? (isPDF ? "PDF" : "MANUAL") : "CALC";
+                    
+                    const mtSourceColor = mtSourceText === "CALC" ? "#6b7280" : (mtSourceText === "MANUAL" ? "#f59e0b" : "#0369a1");
+                    const m3SourceColor = m3SourceText === "CALC" ? "#6b7280" : (m3SourceText === "MANUAL" ? "#f59e0b" : "#0369a1");
+
+                    const cfValue = c.ConversionFactor ? Number(c.ConversionFactor).toFixed(3) : "—";
+                    const isMTBold = mtSourceText !== "CALC";
+                    const isM3Bold = m3SourceText !== "CALC";
+
                     const td = (v: string | null | undefined) => (
                       <td style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={v ?? ""}>{v || "—"}</td>
                     );
@@ -815,16 +902,17 @@ export default function Certificates() {
                         </td>
                         <td style={{ whiteSpace: "nowrap" }}>{formatDate(c.IssueDate)}</td>
                         {td(c.SupplierName)}
-                        <td style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={c.IssuingBody}>
-                          {c.IssuingBody}
-                        </td>
-                        <td style={{ whiteSpace: "nowrap" }}>{vol}</td>
+                        <td style={{ whiteSpace: "nowrap", fontWeight: isMTBold ? 700 : 400 }}>{vol_mt}</td>
+                        <td style={{ fontSize: 10, fontWeight: 700, color: mtSourceColor }}>{mtSourceText}</td>
+                        <td style={{ whiteSpace: "nowrap", fontWeight: isM3Bold ? 700 : 400 }}>{vol_m3}</td>
+                        <td style={{ fontSize: 10, fontWeight: 700, color: m3SourceColor }}>{m3SourceText}</td>
+                        <td style={{ fontSize: 11, color: "#475569", fontWeight: 500 }}>{cfValue}</td>
                         <td style={{ whiteSpace: "nowrap" }}>{Number(c.GHGIntensity).toFixed(2)}</td>
                         <td>
                           <div style={{ display: "flex", gap: 4 }}>
-                            <button type="button" className="btn btn-secondary" style={{ padding: "3px 7px", fontSize: 11 }} onClick={() => setViewCert(c)}>View</button>
-                            <button type="button" className="btn btn-primary"   style={{ padding: "3px 7px", fontSize: 11 }} onClick={() => startEdit(c)}>Edit</button>
-                            <button type="button" className="btn btn-delete"    style={{ padding: "3px 7px", fontSize: 11 }} onClick={() => handleDelete(c.CertificateID)}>Del</button>
+                            <button type="button" className="btn btn-secondary" style={{ padding: "3px 6px", fontSize: 10 }} onClick={() => setViewCert(c)}>View</button>
+                            <button type="button" className="btn btn-primary"   style={{ padding: "3px 6px", fontSize: 10 }} onClick={() => startEdit(c)}>Edit</button>
+                            <button type="button" className="btn btn-delete"    style={{ padding: "3px 6px", fontSize: 10 }} onClick={() => handleDelete(c.CertificateID)}>Del</button>
                           </div>
                         </td>
                       </tr>
@@ -859,7 +947,65 @@ export default function Certificates() {
             </div>
           </>
         )}
+      </div>
 
+      {/* ── Unsuccessful Certificate Register ── */}
+      <div className="table-card" style={{ marginBottom: 32, borderTop: "4px solid #ef4444" }}>
+        <div className="table-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div className="table-title">Unsuccessful Certificate Register (PoS/PoC)</div>
+          <div style={{ display: "flex", gap: "8px" }}>
+            <button className={`btn ${unsuccessfulTypeFilter === 'all' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ padding: "4px 10px", fontSize: 11 }} onClick={() => setUnsuccessfulTypeFilter('all')}>All Issues</button>
+            <button className={`btn ${unsuccessfulTypeFilter === 'skipped' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ padding: "4px 10px", fontSize: 11 }} onClick={() => setUnsuccessfulTypeFilter('skipped')}>Skipped</button>
+            <button className={`btn ${unsuccessfulTypeFilter === 'error' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ padding: "4px 10px", fontSize: 11 }} onClick={() => setUnsuccessfulTypeFilter('error')}>Errors</button>
+          </div>
+        </div>
+        
+        <div style={{ width: "100%", overflowX: "auto" }}>
+          <table className="data-table" style={{ fontSize: 12 }}>
+            <thead>
+              <tr>
+                <th style={{ width: "15%" }}>File Name</th>
+                <th style={{ width: "8%" }}>Row #</th>
+                <th style={{ width: "15%" }}>PoS/Certificate ID</th>
+                <th style={{ width: "10%" }}>Type</th>
+                <th>Reason / Error Message</th>
+                <th style={{ width: "15%" }}>Timestamp</th>
+              </tr>
+            </thead>
+            <tbody>
+              {unsuccessfulRows
+                .filter(r => unsuccessfulTypeFilter === 'all' || r.type === unsuccessfulTypeFilter)
+                .length > 0 ? unsuccessfulRows
+                  .filter(r => unsuccessfulTypeFilter === 'all' || r.type === unsuccessfulTypeFilter)
+                  .map((r, i) => (
+                    <tr key={i}>
+                      <td title={r.fileName} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.fileName}</td>
+                      <td>{r.row}</td>
+                      <td style={{ fontWeight: 600 }}>{r.id || "N/A"}</td>
+                      <td>
+                        <span style={{
+                          padding: "2px 6px", borderRadius: 4, fontSize: 10, fontWeight: 700,
+                          background: r.type === 'skipped' ? "#fefce8" : "#fef2f2",
+                          color: r.type === 'skipped' ? "#854d0e" : "#991b1b"
+                        }}>
+                          {r.type.toUpperCase()}
+                        </span>
+                      </td>
+                      <td style={{ color: "#475569" }}>{r.reason || r.error || "Unknown issue"}</td>
+                      <td style={{ color: "#94a3b8" }}>{new Date(r.timestamp).toLocaleString()}</td>
+                    </tr>
+              )) : (
+                <tr><td colSpan={6} style={{ textAlign: "center", padding: "24px", color: "#94a3b8" }}>No records match the current filters.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <div style={{ padding: "10px 20px", background: "#f8fafc", fontSize: 11, color: "#64748b", borderTop: "1px solid #e2e8f0" }}>
+          Showing issues from the latest {uploadHistory.length} upload logs. To see more, change the paging in Recent Uploads.
+        </div>
       </div>
     </div>
   );
@@ -919,69 +1065,62 @@ function UploadFeedback({ log, onDismiss }: { log: UploadLog; onDismiss: () => v
   return (
     <div className="modal-overlay" onClick={onDismiss}>
       <div className="modal-content" onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: showPreview ? 1000 : 500, width: "100%", transition: "max-width 0.3s ease" }}>
-        <div className="modal-header">
-          <h2 className="modal-title">Upload Results: {log.filename}</h2>
-          <div style={{ flex: showPreview ? "0 0 450px" : "1", overflowY: "auto", padding: "24px" }}>
-            <p style={{ margin: "0 0 16px 0", fontSize: 14, fontWeight: 500 }}>{log.summary}</p>
-            <div style={{ display: "flex", gap: "8px", marginBottom: "16px" }}>
-              <button className="btn btn-secondary" style={{ padding: "6px 12px", fontSize: 13, background: showPreview ? "#e5e7eb" : undefined }}
-                onClick={() => setShowPreview(!showPreview)}>
-                {showPreview ? "👁 Hide PDF Preview" : "👁 Read PDF Preview"}
-              </button>
+        style={{ maxWidth: showPreview ? 1000 : 700, width: "100%", maxHeight: "90vh", display: "flex", flexDirection: "column", transition: "max-width 0.3s ease" }}>
+        
+        {/* Header */}
+        <div className="modal-header" style={{ flexShrink: 0 }}>
+          <h2 className="modal-title" style={{ maxWidth: "60%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            Upload Results: {log.filename}
+          </h2>
+          <div style={{ display: "flex", gap: "8px" }}>
+            <button className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: 12, background: showPreview ? "#e5e7eb" : undefined }}
+              onClick={() => setShowPreview(!showPreview)}>
+              {showPreview ? "👁 Hide PDF" : "👁 View PDF"}
+            </button>
+            <button className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={onDismiss}>✕ Close</button>
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="modal-body" style={{ display: "flex", gap: "0", overflow: "hidden", padding: 0, flex: 1 }}>
+          
+          {/* Left panel: Data / Results */}
+          <div style={{ flex: showPreview ? "0 0 500px" : "1", overflowY: "auto", padding: "24px", borderRight: showPreview ? "1px solid #e5e7eb" : "none" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
+              <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: "#374151" }}>{log.summary}</p>
               <a href={pdfUrl || "#"} 
                  download={log.filename}
-                 className="btn btn-primary"
-                 style={{ padding: "6px 12px", fontSize: 13, textDecoration: "none", display: "inline-flex", alignItems: "center" }}>
-                 ⬇ Download Original PDF
+                 style={{ fontSize: 12, color: "#2563eb", fontWeight: 600, textDecoration: "none" }}>
+                 ⬇ Download original
               </a>
             </div>
+
             {results && (
-              <>
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 {/* Successful */}
-                <div style={{ border: "1px solid #e5e7eb", borderRadius: 6, marginBottom: 8 }}>
-                  <div style={{ padding: "8px 12px", background: "#f0fdf4", cursor: "pointer", display: "flex", justifyContent: "space-between" }}
+                <div style={{ border: "1px solid #e5e7eb", borderRadius: 8, overflow: "hidden" }}>
+                  <div style={{ padding: "10px 14px", background: "#f0fdf4", cursor: "pointer", display: "flex", justifyContent: "space-between", borderBottom: openCategory === "successful" ? "1px solid #e5e7eb" : "none" }}
                     onClick={() => toggle("successful")}>
-                    <span style={{ fontSize: 13, color: "#166534", fontWeight: 600 }}>Successful ({results.successful?.length ?? 0})</span>
-                    <span>{openCategory === "successful" ? "▴" : "▾"}</span>
+                    <span style={{ fontSize: 13, color: "#166534", fontWeight: 700 }}>Successful ({results.successful?.length ?? 0})</span>
+                    <span style={{ color: "#166534" }}>{openCategory === "successful" ? "▴" : "▾"}</span>
                   </div>
                   {openCategory === "successful" && (
-                    <div style={{ padding: "12px", fontSize: 12, maxHeight: 350, overflowY: "auto", borderTop: "1px solid #e5e7eb" }}>
-                      {!results.successful?.length ? "None" : results.successful.map((s: any, i: number) => (
-                        <div key={i} style={{ padding: "12px", marginBottom: "12px", background: "#fff", border: "1px solid #e5e7eb", borderRadius: "6px" }}>
-                          <div style={{ fontWeight: 600, color: "#1f2937", marginBottom: "12px", fontSize: 14 }}>Certificate Extracted Data (ID: {s.id})</div>
-                          {s.extracted_data ? (() => {
-                            const INTERNAL_KEYS = new Set(["_model_used", "_extraction_method", "_vision_fallback_reasons", "Raw_Text_Preview", "FileLink"]);
-                            const realEntries = Object.entries(s.extracted_data).filter(([k]) => !INTERNAL_KEYS.has(k));
-                            const metaEntries = Object.entries(s.extracted_data).filter(([k]) => INTERNAL_KEYS.has(k) && k !== "Raw_Text_Preview" && k !== "FileLink");
-                            return (
-                              <>
-                                {realEntries.length === 0 && (
-                                  <div style={{ padding: "8px 10px", marginBottom: 8, background: "#fef9c3", border: "1px solid #fde047", borderRadius: 6, fontSize: 11, color: "#854d0e" }}>
-                                    AI could not extract structured data (JSON parsing failed). Try re-uploading or edit the record manually.
+                    <div style={{ padding: "12px", background: "#fff", maxHeight: 400, overflowY: "auto" }}>
+                      {!results.successful?.length ? <span style={{ color: "#9ca3af", fontSize: 12 }}>None</span> : results.successful.map((s: any, i: number) => (
+                        <div key={i} style={{ padding: "12px", marginBottom: "12px", background: "#f9fafb", border: "1px solid #e5e7eb", borderRadius: "8px" }}>
+                          <div style={{ fontWeight: 700, color: "#111827", marginBottom: "8px", fontSize: 13 }}>ID: {s.id}</div>
+                          {s.extracted_data ? (
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                              {Object.entries(s.extracted_data)
+                                .filter(([k]) => !["_model_used", "_extraction_method", "Raw_Text_Preview", "FileLink"].includes(k))
+                                .map(([k, v], idx) => (
+                                  <div key={idx} style={{ padding: "6px 10px", background: "#fff", border: "1px solid #eceef1", borderRadius: "4px" }}>
+                                    <div style={{ fontSize: 10, fontWeight: 700, color: "#9ca3af", textTransform: "uppercase", letterSpacing: "0.025em" }}>{k.replace(/_/g, " ")}</div>
+                                    <div style={{ fontSize: 12, color: "#1f2937", marginTop: 2, wordBreak: "break-word" }}>{String(v)}</div>
                                   </div>
-                                )}
-                                {metaEntries.length > 0 && (
-                                  <table className="data-table" style={{ fontSize: 11, background: "#f0f9ff", marginBottom: 12 }}>
-                                    <tbody>{metaEntries.map(([k, v], idx) => (
-                                      <tr key={idx}>
-                                        <td style={{ fontWeight: 600, width: "35%", color: "#0369a1", padding: "3px 8px" }}>{k.replace(/_/g, " ").replace(/^_/, "")}</td>
-                                        <td style={{ padding: "3px 8px", color: "#0c4a6e" }}>{String(v)}</td>
-                                      </tr>
-                                    ))}</tbody>
-                                  </table>
-                                )}
-                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-                                  {realEntries.map(([k, v], idx) => (
-                                    <div key={idx} style={{ padding: "8px 12px", background: "#f9fafb", border: "1px solid #f3f4f6", borderRadius: "6px" }}>
-                                      <div style={{ fontSize: 11, fontWeight: 600, color: "#6b7280", marginBottom: 2 }}>{k.replace(/_/g, " ")}</div>
-                                      <div style={{ fontSize: 13, color: "#1f2937", wordBreak: "break-word" }}>{String(v)}</div>
-                                    </div>
-                                  ))}
-                                </div>
-                              </>
-                            );
-                          })() : <div style={{ color: "#6b7280" }}>No extracted data available.</div>}
+                                ))}
+                            </div>
+                          ) : <div style={{ color: "#9ca3af", fontSize: 12 }}>No data extracted.</div>}
                         </div>
                       ))}
                     </div>
@@ -989,46 +1128,51 @@ function UploadFeedback({ log, onDismiss }: { log: UploadLog; onDismiss: () => v
                 </div>
 
                 {/* Skipped */}
-                <div style={{ border: "1px solid #e5e7eb", borderRadius: 6, marginBottom: 8 }}>
-                  <div style={{ padding: "8px 12px", background: "#fefce8", cursor: "pointer", display: "flex", justifyContent: "space-between" }}
+                <div style={{ border: "1px solid #e5e7eb", borderRadius: 8, overflow: "hidden" }}>
+                  <div style={{ padding: "10px 14px", background: "#fefce8", cursor: "pointer", display: "flex", justifyContent: "space-between", borderBottom: openCategory === "skipped" ? "1px solid #e5e7eb" : "none" }}
                     onClick={() => toggle("skipped")}>
-                    <span style={{ fontSize: 13, color: "#854d0e", fontWeight: 600 }}>Skipped ({results.skipped?.length ?? 0})</span>
-                    <span>{openCategory === "skipped" ? "▴" : "▾"}</span>
+                    <span style={{ fontSize: 13, color: "#854d0e", fontWeight: 700 }}>Skipped ({results.skipped?.length ?? 0})</span>
+                    <span style={{ color: "#854d0e" }}>{openCategory === "skipped" ? "▴" : "▾"}</span>
                   </div>
                   {openCategory === "skipped" && (
-                    <div style={{ padding: "8px 12px", fontSize: 12, maxHeight: 150, overflowY: "auto", borderTop: "1px solid #e5e7eb" }}>
-                      {!results.skipped?.length ? "None" : results.skipped.map((s: any, i: number) => (
-                        <div key={i} style={{ padding: "2px 0" }}>Row {s.row}: {s.id} — <span style={{ color: "#71717a" }}>{s.reason}</span></div>
+                    <div style={{ padding: "12px", background: "#fff", maxHeight: 200, overflowY: "auto" }}>
+                      {!results.skipped?.length ? <span style={{ color: "#9ca3af", fontSize: 12 }}>None</span> : results.skipped.map((s: any, i: number) => (
+                        <div key={i} style={{ padding: "6px 0", fontSize: 12, borderBottom: i < results.skipped.length - 1 ? "1px solid #f3f4f6" : "none" }}>
+                          <b>Row {s.row}:</b> {s.id} — <span style={{ color: "#6b7280" }}>{s.reason}</span>
+                        </div>
                       ))}
                     </div>
                   )}
                 </div>
 
                 {/* Errors */}
-                <div style={{ border: "1px solid #fee2e2", borderRadius: 6 }}>
-                  <div style={{ padding: "8px 12px", background: "#fef2f2", cursor: "pointer", display: "flex", justifyContent: "space-between" }}
+                <div style={{ border: "1px solid #fee2e2", borderRadius: 8, overflow: "hidden" }}>
+                  <div style={{ padding: "10px 14px", background: "#fef2f2", cursor: "pointer", display: "flex", justifyContent: "space-between", borderBottom: openCategory === "errors" ? "1px solid #fee2e2" : "none" }}
                     onClick={() => toggle("errors")}>
-                    <span style={{ fontSize: 13, color: "#991b1b", fontWeight: 600 }}>Errors ({results.errors?.length ?? 0})</span>
-                    <span>{openCategory === "errors" ? "▴" : "▾"}</span>
+                    <span style={{ fontSize: 13, color: "#b91c1c", fontWeight: 700 }}>Errors ({results.errors?.length ?? 0})</span>
+                    <span style={{ color: "#b91c1c" }}>{openCategory === "errors" ? "▴" : "▾"}</span>
                   </div>
                   {openCategory === "errors" && (
-                    <div style={{ padding: "8px 12px", fontSize: 12, maxHeight: 150, overflowY: "auto", borderTop: "1px solid #fee2e2" }}>
-                      {!results.errors?.length ? "None" : results.errors.map((s: any, i: number) => (
-                        <div key={i} style={{ padding: "2px 0", color: "#b91c1c" }}>Row {s.row}: {s.id || "Unknown"} — <b>{s.error}</b></div>
+                    <div style={{ padding: "12px", background: "#fff", maxHeight: 200, overflowY: "auto" }}>
+                      {!results.errors?.length ? <span style={{ color: "#9ca3af", fontSize: 12 }}>None</span> : results.errors.map((s: any, i: number) => (
+                        <div key={i} style={{ padding: "6px 0", fontSize: 12, color: "#b91c1c", borderBottom: i < results.errors.length - 1 ? "1px solid #fee2e2" : "none" }}>
+                          <b>Row {s.row}:</b> {s.id || "Unknown"} — <i>{s.error}</i>
+                        </div>
                       ))}
                     </div>
                   )}
                 </div>
-              </>
+              </div>
             )}
           </div>
+
           {/* Right panel: PDF Preview */}
           {showPreview && (
-            <div style={{ flex: 1, borderLeft: "1px solid #e5e7eb", background: "#1f2937", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <div style={{ flex: 1, background: "#374151", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}>
               {!pdfUrl ? (
                 <div style={{ color: "white", textAlign: "center", padding: 20 }}>
                   <div className="spinner" style={{ margin: "0 auto 12px" }}></div>
-                  <div style={{ fontSize: 13 }}>Preparing secure preview...</div>
+                  <div style={{ fontSize: 12 }}>Preparing secure link...</div>
                 </div>
               ) : (
                 <iframe

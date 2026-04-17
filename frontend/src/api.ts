@@ -514,6 +514,24 @@ export function uploadCertificates(file: File): Promise<AsyncUploadResponse> {
   });
 }
 
+export function uploadCertificatesBatch(files: FileList): Promise<{ message: string; files: any[] }> {
+  const formData = new FormData();
+  for (let i = 0; i < files.length; i++) {
+    formData.append("files", files[i]);
+  }
+  return fetch(`${API_BASE_URL}/api/v1/certificates/upload-batch`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: formData,
+  }).then(async (res) => {
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`Batch upload failed: ${res.statusText} - ${text}`);
+    }
+    return res.json();
+  });
+}
+
 export function getCertificateUploadStatus(logId: number): Promise<UploadLog> {
   return fetch(`${API_BASE_URL}/api/v1/certificates/upload-logs/${logId}`, {
     headers: authHeaders(),

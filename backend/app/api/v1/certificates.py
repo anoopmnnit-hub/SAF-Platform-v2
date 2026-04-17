@@ -177,6 +177,18 @@ def get_certificate_pdf_url(
     from app.core.config import get_settings
     return {"url": f"{get_settings().API_BASE_URL}/api/v1/certificates/{certificate_id}/pdf"}
 
+# ── Compatibility Redirects (for legacy links) ──────────────────────────────
+@router.get("/export")
+@router.get("/export/")
+def legacy_export_redirect():
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url="/api/v1/export/")
+
+@router.get("/export/options")
+def legacy_export_options_redirect():
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url="/api/v1/export/options")
+
 
 # ---------------------------------------------------------------------------
 # File upload (async PDF processing)
@@ -190,10 +202,7 @@ async def upload_certificate_pdf(
     db: Session = Depends(get_db),
 ):
     """
-    Upload a PDF certificate for async LLM extraction.
-
-    The file is saved immediately; extraction runs in the background.
-    Poll ``GET /upload-logs/{log_id}`` to check progress.
+    Upload a single PDF certificate for async LLM extraction.
     """
     if not file.filename.lower().endswith(settings.ALLOWED_CERTIFICATE_EXTENSIONS):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
@@ -210,6 +219,38 @@ async def upload_certificate_pdf(
         message="File uploaded successfully. Processing in background.",
         status="PENDING",
     )
+
+
+@router.post("/upload-batch", status_code=202)
+async def upload_certificates_batch(
+    background_tasks: BackgroundTasks,
+    files: list[UploadFile] = File(...),
+    db: Session = Depends(get_db),
+):
+    """
+    Upload multiple PDF certificates at once.
+    Each file gets its own background task and LogID.
+    """
+    results = []
+    svc = CertificateService(db)
+    log_repo = UploadLogRepository(db)
+
+    for file in files:
+        if not file.filename.lower().endswith(settings.ALLOWED_CERTIFICATE_EXTENSIONS):
+            results.append({"filename": file.filename, "status": "REJECTED", "error": "Only PDFs allowed"})
+            continue
+
+        file_path = build_upload_path(settings.CERTIFICATES_UPLOAD_DIR, file.filename)
+        save_upload_file(file, file_path)
+
+        log = log_repo.create_pending(file.filename, file_path)
+        background_tasks.add_task(svc.process_pdf_upload, log.id, file_path)
+        results.append({"filename": file.filename, "log_id": log.id, "status": "PENDING"})
+
+    return {
+        "message": f"Successfully queued {len(results)} files.",
+        "files": results
+    }
 
 
 # ---------------------------------------------------------------------------

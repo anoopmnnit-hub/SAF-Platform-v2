@@ -58,10 +58,9 @@ CRITICAL RULES
    - If the Receiving Address has a "same as recipient" checkbox ticked → set Receiving Point Address = Recipient Address.
 6) Quantity & Unit handling (SAF):
    - Determine the certified quantity unit from the unit tick box next to the value (mt, m³, metric tons) OR the unit printed next to the number if boxes are unticked.
-   - Conversion rule for Sustainable Aviation Fuel: 1 metric ton = 1.25 m³ (exact).
-   - Always output BOTH: "Certified Quantity (mt)" and "Certified Quantity (m3)".
-     - If the PoS quantity is in mt, copy mt and compute m3 = mt * 1.25.
-     - If the PoS quantity is in m³, copy m3 and compute mt = m3 / 1.25.
+   - ONLY return a value for "Certified Quantity (mt)" or "Certified Quantity (m3)" if it is EXPLICITLY printed in the PDF.
+   - Do NOT guess, compute, or convert values between units.
+   - If a unit is missing or the field is blank in the PDF, return an empty string "".
 7) GHG components and savings:
    - Eec, El, Ep, Etd, Eu, Esca, Eccs, Eccr, and total E (with unit string).
    - "Allocated to heat (gCO2eq/MJ heat)" and "Allocated to electricity (gCO2eq/MJ electricity)" are small numeric allocation values. Do NOT confuse these with percentage savings.

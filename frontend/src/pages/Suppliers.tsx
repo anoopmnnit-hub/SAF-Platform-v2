@@ -385,7 +385,7 @@ export default function Suppliers() {
 
                         {/* Active cert summary */}
                         <div style={{ ...cardStyle, borderLeft:"4px solid #3b82f6" }}>
-                            <h3 style={sectionTitle}>Current Certificate</h3>
+                            <h3 style={sectionTitle}>Supplier Certificate</h3>
                             {certs.length > 0 ? (
                                 <>
                                     <p style={{ fontWeight:700, fontSize:16, margin:0 }}>{certs[0].certificate_number}</p>
@@ -541,8 +541,8 @@ export default function Suppliers() {
                         {/* Certificate history */}
                         <div style={cardStyle}>
                             <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:16 }}>
-                                <h3 style={{ ...sectionTitle, margin:0 }}>Certificate History</h3>
-                                <button className="btn btn-secondary btn-sm" onClick={() => { setCertForm(BLANK_CERT); setShowCertModal(true); }}>+ Upload Certificate</button>
+                                <h3 style={{ ...sectionTitle, margin:0 }}>Supplier Certificate History</h3>
+                                <button className="btn btn-secondary btn-sm" onClick={() => { setCertForm(BLANK_CERT); setShowCertModal(true); }}>+ Upload Supplier Certificate</button>
                             </div>
                             <table style={{ width:"100%", borderCollapse:"collapse" }}>
                                 <thead>
@@ -714,7 +714,7 @@ export default function Suppliers() {
                 <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.45)", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center" }}>
                     <div style={{ background:"#fff", borderRadius:16, padding:32, width:"100%", maxWidth:520, boxShadow:"0 20px 60px rgba(0,0,0,0.15)" }}>
                         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:24 }}>
-                            <h2 style={{ fontSize:20, fontWeight:700, margin:0 }}>Upload New Certificate</h2>
+                            <h2 style={{ fontSize:20, fontWeight:700, margin:0 }}>Upload New Supplier Certificate</h2>
                             <button style={{ background:"none", border:"none", fontSize:20, cursor:"pointer", color:"#6b7280" }} onClick={() => setShowCertModal(false)}>✕</button>
                         </div>
                         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16 }}>

@@ -74,11 +74,15 @@ _COUNTRY_ALIASES: dict[str, str] = {
 def normalize_country(raw: str | None) -> str:
     """
     Map an informal or abbreviated country name to its standard English form.
-    Returns the original value (title-cased) if no alias is found.
+    Returns "Unknown" for placeholder values like 'N/A' or 'None'.
     """
     if not raw:
-        return ""
+        return "Unknown"
+    
     cleaned = raw.strip()
+    if cleaned.lower() in ["n/a", "none", "null", "undefined", "???"]:
+        return "Unknown"
+        
     normalised = _COUNTRY_ALIASES.get(cleaned.lower())
     if normalised:
         return normalised
@@ -144,6 +148,7 @@ _AIRPORT_PATTERNS: list[tuple[str, str, str]] = [
     ("sydney",              "SYD", "Sydney Kingsford Smith Airport"),
     ("johannesburg",        "JNB", "O.R. Tambo International Airport"),
     ("sao paulo guarulhos", "GRU", "São Paulo/Guarulhos International Airport"),
+    ("hannover",            "HAJ", "Hannover Airport"),
 ]
 
 
@@ -157,8 +162,8 @@ def address_to_iata(address: str | None) -> tuple[str, str]:
         (iata_code, airport_name)  e.g. ("LHR", "London Heathrow Airport")
         Falls back to ("???", address[:40]) when not matched.
     """
-    if not address:
-        return ("???", "Unknown Airport")
+    if not address or address.strip().lower() in ["n/a", "none", "null", "undefined"]:
+        return ("???", "Unknown Location")
 
     addr_lower = address.lower()
     for substring, code, name in _AIRPORT_PATTERNS:

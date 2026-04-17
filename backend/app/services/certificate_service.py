@@ -90,6 +90,7 @@ class CertificateService:
     def create_certificate(self, payload: CertificateCreate) -> models.Certificate:
         """Persist a manually created certificate record."""
         entity = models.Certificate(**payload.model_dump())
+        self.apply_volume_conversions(entity)
         return self._repo.create(entity)
 
     def update_certificate(
@@ -99,7 +100,99 @@ class CertificateService:
         cert = self._repo.get_by_id(certificate_id)
         if cert is None:
             return None
-        return self._repo.update(cert, payload.model_dump())
+        
+        # Apply conversion logic to the payload data
+        data = payload.model_dump()
+        # Create a temporary entity to run the conversion logic
+        # Apply volume conversions (force 'man_' prefix because this is an edit)
+        temp_entity = models.Certificate(**data)
+        self.apply_volume_conversions(temp_entity, is_manual=True)
+        
+        # Merge calculated values back into data dict
+        data["CertifiedQuantityMT"] = temp_entity.CertifiedQuantityMT
+        data["CertifiedQuantityM3"] = temp_entity.CertifiedQuantityM3
+        data["CertifiedVolume"] = temp_entity.CertifiedVolume
+        data["QuantitySource"] = temp_entity.QuantitySource
+        data["ConversionFactor"] = temp_entity.ConversionFactor
+        
+        return self._repo.update(cert, data)
+
+    def apply_volume_conversions(self, cert: models.Certificate, is_manual: bool = False) -> None:
+        """
+        Derives missing volume units (mt <-> m3) based on a conversion factor.
+        - Lookups Supplier for a custom ConversionFactor; defaults to 1.5.
+        - Records source with 'pdf_' or 'man_' prefix.
+        """
+        SAF_FACTOR = 1.5
+        supplier_name = (cert.SupplierName or "").strip()
+        
+        if supplier_name:
+            # Normalized lookup: strip dots and spaces to match "B.V." vs "BV" or "Trace On" vs "TraceOn"
+            norm_search = supplier_name.lower().replace(".", "").replace(" ", "")
+            supplier = self._repo._db.query(models.Supplier).filter(
+                func.replace(func.replace(func.lower(models.Supplier.SupplierName), ".", ""), " ", "") == norm_search
+            ).first()
+            if supplier and supplier.ConversionFactor:
+                SAF_FACTOR = float(supplier.ConversionFactor)
+        
+        # Coerce to float
+        val_mt = float(cert.CertifiedQuantityMT or cert.CertifiedVolume or 0.0)
+        val_m3 = float(cert.CertifiedQuantityM3 or 0.0)
+        
+        # Determine prefix
+        prefix = "man_" if (is_manual or not cert.FileLink) else "pdf_"
+        
+        # 1. Logic for PDFs (Extraction)
+        if not is_manual:
+            # If both are present in PDF, keep them exactly as is (no recalculation)
+            source = cert.QuantitySource or ""
+            base_source = source.replace("pdf_", "")
+            
+            if base_source == "both":
+                cert.CertifiedQuantityMT = val_mt
+                cert.CertifiedQuantityM3 = val_m3
+                cert.CertifiedVolume = val_mt
+                cert.QuantitySource = "pdf_both"
+                if val_mt > 0:
+                    cert.ConversionFactor = round(val_m3 / val_mt, 6)
+                else:
+                    cert.ConversionFactor = SAF_FACTOR
+                return
+
+            if base_source == "mt" or (val_mt > 0 and val_m3 == 0):
+                cert.CertifiedQuantityM3 = round(val_mt * SAF_FACTOR, 4)
+                cert.CertifiedQuantityMT = val_mt
+                cert.CertifiedVolume = val_mt
+                cert.QuantitySource = "pdf_mt"
+            elif base_source == "m3" or (val_m3 > 0 and val_mt == 0):
+                cert.CertifiedQuantityMT = round(val_m3 / SAF_FACTOR, 4)
+                cert.CertifiedQuantityM3 = val_m3
+                cert.CertifiedVolume = cert.CertifiedQuantityMT
+                cert.QuantitySource = "pdf_m3"
+            else:
+                # Fallback
+                cert.QuantitySource = "pdf_mt"
+                cert.CertifiedQuantityM3 = round(val_mt * SAF_FACTOR, 4)
+
+        # 2. Logic for Manual Edits (UI)
+        else:
+            # Respect the QuantitySource hint if passed from frontend (man_mt or man_m3)
+            hint = (cert.QuantitySource or "").replace("pdf_", "")
+            
+            if hint == "man_m3":
+                cert.CertifiedQuantityMT = round(val_m3 / SAF_FACTOR, 4)
+                cert.CertifiedQuantityM3 = val_m3
+                cert.CertifiedVolume = cert.CertifiedQuantityMT
+                cert.QuantitySource = "man_m3"
+            else:
+                # Default to MT lead if hint is man_mt or missing
+                cert.CertifiedQuantityMT = val_mt
+                cert.CertifiedQuantityM3 = round(val_mt * SAF_FACTOR, 4)
+                cert.CertifiedVolume = val_mt
+                cert.QuantitySource = "man_mt"
+        
+        # In all calc cases, set the ConversionFactor to the standard/supplier factor used
+        cert.ConversionFactor = SAF_FACTOR
 
     def delete_certificate(self, certificate_id: str) -> bool:
         """Delete a certificate. Returns ``False`` when not found."""
@@ -206,6 +299,8 @@ class CertificateService:
                 extraction_method = parsed_json.get(
                     "_extraction_method", llm_client._settings.LLM_PROVIDER
                 )
+                if "gemini" in str(extraction_method).lower():
+                    extraction_method = "g_api_ai"
             except Exception as llm_err:  # noqa: BLE001
                 logger.warning(
                     "[CertService] LLM extraction failed (%s) — using regex fallback.",
@@ -232,22 +327,35 @@ class CertificateService:
                     except OSError:
                         pass  # non-fatal
 
-            # Map the 55-field JSON to the Certificate DB model
-            cert_id, entity = _map_to_certificate(db, parsed_json, effective_file_link)
+            # Map the 55-field JSON to the Certificate DB model with strict validation
+            try:
+                cert_id, entity = _map_to_certificate(db, parsed_json, effective_file_link)
+                
+                # Apply standard volume conversions (handles Supplier lookup and fallback)
+                self.apply_volume_conversions(entity)
 
-            if cert_repo.exists(cert_id):
-                skipped.append(
+                if cert_repo.exists(cert_id):
+                    skipped.append(
+                        {
+                            "row": 1,
+                            "id": cert_id,
+                            "reason": "Certificate ID already exists",
+                            "extracted_data": parsed_json,
+                        }
+                    )
+                else:
+                    cert_repo.create(entity)
+                    successful.append(
+                        {"row": 1, "id": cert_id, "extracted_data": parsed_json}
+                    )
+            except ValueError as val_err:
+                errors.append(
                     {
                         "row": 1,
-                        "id": cert_id,
-                        "reason": "Certificate ID already exists",
-                        "extracted_data": parsed_json,
+                        "id": "Unidentified",
+                        "error": str(val_err),
+                        "extracted_data": parsed_json
                     }
-                )
-            else:
-                cert_repo.create(entity)
-                successful.append(
-                    {"row": 1, "id": cert_id, "extracted_data": parsed_json}
                 )
 
             summary = (
@@ -312,73 +420,59 @@ def _map_to_certificate(db: Session, parsed: dict, file_path: str) -> tuple[str,
     tuple[str, Certificate]
         The resolved ``CertificateID`` and the populated model instance.
     """
-    # ── Identity ─────────────────────────────────────────────────────────────
-    cert_id = str(
-        parsed.get("PoS Number")
-        or parsed.get("UniqueNumber")
-        or f"CERT-PDF-{datetime.now().strftime('%H%M%S')}"
-    )
+    # ── Identity (Strictly required) ────────────────────────────────────────
+    pos_no = parsed.get("PoS Number") or parsed.get("UniqueNumber")
+    if not pos_no or str(pos_no).strip() == "":
+        raise ValueError("Missing 'PoS Number' or 'Unique ID' in PDF — cannot identify certificate.")
+    
+    cert_id = str(pos_no).strip()
+    
+    # Batch/Supplier license number
     batch_no = str(
         parsed.get("Certificate Number")
         or parsed.get("CertificateNumber")
-        or f"BATCH-{datetime.now().strftime('%H%M%S')}"
+        or ""
     )
-
+    
     # ── Core numeric fields ───────────────────────────────────────────────────
     vol_mt = _safe_float(
         parsed.get("Certified Quantity (mt)") or parsed.get("Quantity")
     )
     vol_m3 = _safe_float(parsed.get("Certified Quantity (m3)"))
+    
+    # Strict Volume Validation
+    if vol_mt <= 0 and vol_m3 <= 0:
+        raise ValueError("No volume (MT or M3) found in PDF — rejecting blank record.")
+
     energy = _safe_float(parsed.get("Energy Content (MJ)"))
     ghg = _safe_float(
         parsed.get("Total GHG Emissions (gCO2eq/MJ)") or parsed.get("EnergyContent_MJ")
     )
 
-    # ── Quantity source detection ─────────────────────────────────────────────
-    # Determine which unit was in the PDF vs calculated.
-    # The SAF default conversion factor is 1.25 m3/mt (1 mt = 1.25 m3).
-    # But we check if the supplier has a custom factor.
-    SAF_FACTOR = 1.25
-    supplier_name = _safe_str(
-        parsed.get("Supplier") or parsed.get("SupplierName")
-    ).strip()
+    # Note: Volume conversion logic has been moved to CertificateService.apply_volume_conversions
+    # to maintain DRY across manual and PDF paths. We just extract raw values here.
+    # Detection logic: Did the LLM actually extract a non-empty value for these units?
+    def is_found(v):
+        if v is None: return False
+        s = str(v).strip()
+        if s == "" or s == "0" or s == "0.0": return False
+        try:
+            return float(s) > 0
+        except:
+            return False
+
+    has_mt = is_found(parsed.get("Certified Quantity (mt)") or parsed.get("Quantity"))
+    has_m3 = is_found(parsed.get("Certified Quantity (m3)"))
     
-    if supplier_name:
-        # Case-insensitive lookup for supplier CF
-        supplier = db.query(models.Supplier).filter(
-            func.lower(models.Supplier.SupplierName) == supplier_name.lower()
-        ).first()
-        if supplier and supplier.ConversionFactor:
-            SAF_FACTOR = float(supplier.ConversionFactor)
-
-    raw_mt_str = str(parsed.get("Certified Quantity (mt)") or parsed.get("Quantity") or "")
-    raw_m3_str = str(parsed.get("Certified Quantity (m3)") or "")
-    has_raw_mt = bool(raw_mt_str.strip())
-    has_raw_m3 = bool(raw_m3_str.strip())
-
-    if has_raw_mt and not has_raw_m3:
-        # mt was in the PDF, m3 was calculated
-        quantity_source = "mt"
-        if vol_mt:
-            vol_m3 = round(vol_mt * SAF_FACTOR, 4)
-        conversion_factor = SAF_FACTOR
-    elif has_raw_m3 and not has_raw_mt:
-        # m3 was in the PDF, mt was calculated
-        quantity_source = "m3"
-        if vol_m3:
-            vol_mt = round(vol_m3 / SAF_FACTOR, 4)
-        conversion_factor = SAF_FACTOR
-    elif has_raw_mt and has_raw_m3:
-        # Both present — trust both as-is, record source as mt (primary)
-        quantity_source = "mt"
-        # Re-derive conversion factor from actual values if they differ from default
-        if vol_mt and vol_m3:
-            conversion_factor = round(vol_m3 / vol_mt, 6)
-        else:
-            conversion_factor = SAF_FACTOR
+    if has_mt and has_m3:
+        quantity_source = "pdf_both"
+    elif has_mt:
+        quantity_source = "pdf_mt"
+    elif has_m3:
+        quantity_source = "pdf_m3"
     else:
-        quantity_source = None
-        conversion_factor = None
+        # Fallback if AI found neither: default to MT being the 'PDF' source
+        quantity_source = "pdf_mt"
 
     date_str = parsed.get("Date of Issuance") or parsed.get("IssuanceDate")
     issue_date = parse_date(str(date_str)) if date_str else datetime.today().date()
@@ -465,7 +559,7 @@ def _map_to_certificate(db: Session, parsed: dict, file_path: str) -> tuple[str,
         CertifiedQuantityMT=vol_mt or None,
         CertifiedQuantityM3=vol_m3 or None,
         QuantitySource=quantity_source,
-        ConversionFactor=conversion_factor,
+        ConversionFactor=None,
         EnergyContentMJ=energy or None,
         TotalGHGEmissions=ghg or None,
         EUREDCompliant=_safe_str(parsed.get("EU RED Compliant")),

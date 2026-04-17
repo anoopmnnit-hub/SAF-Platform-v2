@@ -30,24 +30,45 @@ export default function MultiSelect({ options, selected, onChange, placeholder =
     onChange(newSelected);
   };
 
+  // ── Styled using standard CSS to avoid Tailwind scaling issues ────────────────
   return (
-    <div ref={containerRef} className="relative w-full group">
+    <div ref={containerRef} style={{ position: "relative", width: "100%" }}>
       <div
         onClick={() => !disabled && setIsOpen(!isOpen)}
-        className={`
-          flex flex-wrap items-center gap-2 p-3.5 rounded-2xl border-2 transition-all duration-200 min-h-[56px] cursor-pointer
-          ${disabled ? "bg-gray-50 border-gray-100 cursor-not-allowed" : "bg-white border-gray-100 hover:border-indigo-200 focus-within:border-indigo-500"}
-          ${isOpen ? "ring-4 ring-indigo-50 border-indigo-200 shadow-sm" : ""}
-        `}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "8px",
+          padding: "8px 12px",
+          minHeight: "40px",
+          background: disabled ? "#f3f4f6" : "#fff",
+          border: `1px solid ${isOpen ? "#004488" : "#d1d5db"}`,
+          borderRadius: "4px",
+          cursor: disabled ? "not-allowed" : "pointer",
+          fontSize: "13px",
+          transition: "border-color 0.2s",
+          boxShadow: isOpen ? "0 0 0 2px rgba(0, 68, 136, 0.1)" : "none",
+        }}
       >
         {selected.length === 0 ? (
-          <span className="text-gray-400 font-medium px-1">{placeholder}</span>
+          <span style={{ color: "#9ca3af" }}>{placeholder}</span>
         ) : (
-          <div className="flex flex-wrap gap-2">
-            {selected.map((s) => (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", overflow: "hidden", maxHeight: "24px" }}>
+            {selected.slice(0, 2).map((s) => (
               <span
                 key={s}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 text-sm font-bold border border-indigo-100 animate-in zoom-in-95 duration-200"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  padding: "2px 6px",
+                  background: "#f3f4f6",
+                  color: "#004488",
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  borderRadius: "3px",
+                  border: "1px solid #e5e7eb",
+                }}
               >
                 {s}
                 <button
@@ -55,47 +76,93 @@ export default function MultiSelect({ options, selected, onChange, placeholder =
                     e.stopPropagation();
                     toggleOption(s);
                   }}
-                  className="hover:text-indigo-900 transition-colors"
+                  style={{
+                    border: "none",
+                    background: "none",
+                    padding: 0,
+                    cursor: "pointer",
+                    color: "#9ca3af",
+                    display: "flex",
+                    alignItems: "center",
+                  }}
                 >
-                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M6 18L18 6M6 6l12 12" />
+                  <svg style={{ width: "10px", height: "10px" }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                    <path d="M6 18L18 6M6 6l12 12" />
                   </svg>
                 </button>
               </span>
             ))}
+            {selected.length > 2 && (
+              <span style={{ fontSize: "11px", color: "#6b7280", alignSelf: "center", fontWeight: 600 }}>
+                +{selected.length - 2} more
+              </span>
+            )}
           </div>
         )}
         
-        <div className="ml-auto pointer-events-none text-gray-400 mr-1">
-          <svg className={`h-5 w-5 transition-transform duration-300 ${isOpen ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", paddingLeft: "8px", borderLeft: "1px solid #e5e7eb" }}>
+          <svg 
+            style={{ 
+              width: "14px", 
+              height: "14px", 
+              color: "#9ca3af",
+              transform: isOpen ? "rotate(180deg)" : "rotate(0deg)",
+              transition: "transform 0.2s"
+            }} 
+            viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
+          >
+            <path d="M19 9l-7 7-7-7" />
           </svg>
         </div>
       </div>
 
       {isOpen && (
-        <div className="absolute top-full left-0 right-0 z-50 mt-3 p-2 bg-white rounded-2xl border border-gray-100 shadow-2xl animate-in slide-in-from-top-2 duration-200 max-h-72 overflow-y-auto overflow-x-hidden scrollbar-hide">
+        <div style={{
+          position: "absolute",
+          top: "100%",
+          left: 0,
+          right: 0,
+          zIndex: 1000,
+          marginTop: "4px",
+          background: "#fff",
+          border: "1px solid #e5e7eb",
+          borderRadius: "4px",
+          boxShadow: "0 10px 15px -3px rgba(0,0,0,0.1)",
+          maxHeight: "240px",
+          overflowY: "auto"
+        }}>
           {options.length === 0 ? (
-            <div className="p-4 text-center text-gray-400 text-sm italic">No options available</div>
+            <div style={{ padding: "12px", textAlign: "center", color: "#9ca3af", fontSize: "12px", fontStyle: "italic" }}>
+              No options available
+            </div>
           ) : (
-            <div className="grid grid-cols-1 gap-1">
+            <div>
               {options.map((opt) => (
                 <div
                   key={opt}
                   onClick={() => toggleOption(opt)}
-                  className={`
-                    flex items-center justify-between px-4 py-3 rounded-xl cursor-pointer transition-all duration-150 text-sm font-medium
-                    ${selected.includes(opt) 
-                      ? "bg-indigo-50/50 text-indigo-700" 
-                      : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"}
-                  `}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "10px",
+                    padding: "8px 12px",
+                    cursor: "pointer",
+                    fontSize: "13px",
+                    background: selected.includes(opt) ? "#eff6ff" : "transparent",
+                    color: selected.includes(opt) ? "#004488" : "#374151"
+                  }}
+                  onMouseEnter={(e) => !selected.includes(opt) && (e.currentTarget.style.background = "#f9fafb")}
+                  onMouseLeave={(e) => !selected.includes(opt) && (e.currentTarget.style.background = "transparent")}
                 >
-                  <span className="truncate">{opt}</span>
-                  {selected.includes(opt) && (
-                    <svg className="h-5 w-5 text-indigo-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                    </svg>
-                  )}
+                  <input 
+                    type="checkbox" 
+                    checked={selected.includes(opt)} 
+                    readOnly
+                    style={{ cursor: "pointer" }}
+                  />
+                  <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: 500 }}>
+                    {opt}
+                  </span>
                 </div>
               ))}
             </div>

@@ -25,3 +25,9 @@ docker push $FRONTEND_REPO:latest
 cd ..
 
 echo "✅ Images pushed successfully to ECR!"
+
+echo "── Force Updating ECS Services ──"
+aws ecs update-service --cluster $PROJECT_NAME-cluster --service $PROJECT_NAME-backend-service --force-new-deployment --region $REGION > /dev/null
+aws ecs update-service --cluster $PROJECT_NAME-cluster --service $PROJECT_NAME-frontend-service --force-new-deployment --region $REGION > /dev/null
+
+echo "🚀 Deployment triggered! It will take 3-5 minutes for tasks to cycle."
